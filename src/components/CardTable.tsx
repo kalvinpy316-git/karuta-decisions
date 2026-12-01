@@ -26,7 +26,19 @@ const col = createColumnHelper<CardView>();
 type BucketFilter = "all" | Bucket;
 type DecisionFilter = "all" | "undecided" | Choice;
 
-export function CardTable({ cards, onDecide }: { cards: CardView[]; onDecide: (code: string, c: Choice | null) => void }) {
+export function CardTable({
+  cards: allCards,
+  onDecide,
+  only,
+  emptyText = "No cards match these filters.",
+}: {
+  cards: CardView[];
+  onDecide: (code: string, c: Choice | null) => void;
+  /** Fixed filter for a tab, e.g. favorites or protected cards. */
+  only?: (c: CardView) => boolean;
+  emptyText?: string;
+}) {
+  const cards = useMemo(() => (only ? allCards.filter(only) : allCards), [allCards, only]);
   const [sorting, setSorting] = useState<SortingState>([{ id: "score", desc: true }]);
   const [search, setSearch] = useState("");
   const [bucket, setBucket] = useState<BucketFilter>("all");
@@ -280,7 +292,7 @@ export function CardTable({ cards, onDecide }: { cards: CardView[]; onDecide: (c
             {!shown.length && (
               <tr>
                 <td colSpan={20} className="px-4 py-12 text-center text-slate-500">
-                  No cards match these filters.
+                  {cards.length ? "No cards match these filters." : emptyText}
                 </td>
               </tr>
             )}

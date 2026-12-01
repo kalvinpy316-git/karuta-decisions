@@ -7,10 +7,13 @@ import { Icon } from "./icons";
 import { useArtProgress } from "./art";
 import { sfx } from "@/lib/sfx";
 import { useSettings } from "./useSettings";
+import { Avatar, useProfiles } from "./useProfiles";
 
 const NAV = [
   { href: "/", label: "Cards", icon: "cards" as const },
   { href: "/queue", label: "Decision queue", icon: "queue" as const },
+  { href: "/favorites", label: "Favorites", icon: "star" as const },
+  { href: "/protected", label: "Protected", icon: "shield" as const },
   { href: "/export", label: "Export", icon: "export" as const },
   { href: "/settings", label: "Settings", icon: "gear" as const },
 ];
@@ -35,7 +38,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   const art = useArtProgress();
+  const { active: profile } = useProfiles();
   const queueCount = data?.cards.filter(inQueue).length ?? 0;
+  const counts: Record<string, number> = {
+    "/favorites": data?.cards.filter((c) => c.favorite || c.favoriteSeries).length ?? 0,
+    "/protected": data?.cards.filter((c) => c.protected).length ?? 0,
+  };
   const current = NAV.find((n) => n.href === path);
 
   return (
@@ -71,6 +79,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {active && <span className="absolute -left-3 h-5 w-[3px] rounded-r bg-ice" />}
                 <Icon name={n.icon} className={active ? "text-ice" : ""} />
                 {open && <span className="whitespace-nowrap">{n.label}</span>}
+                {open && counts[n.href] !== undefined && <span className="ml-auto font-mono text-[10px] text-slate-500">{counts[n.href]}</span>}
                 {badge !== null && (
                   <span
                     className={`rounded-full bg-flame px-1.5 text-[10px] font-semibold leading-4 text-white ${
@@ -86,6 +95,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         <div className="space-y-3 px-3 pb-4">
+          {profile && (
+            <Link
+              href="/settings"
+              onClick={() => sfx.tick()}
+              title={`Profile: ${profile.name} (switch in Settings)`}
+              className={`flex items-center gap-2.5 rounded-xl py-1.5 hover:bg-white/[0.04] ${open ? "px-2" : "justify-center"}`}
+            >
+              <Avatar name={profile.name} size={30} />
+              {open && (
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-medium text-white">{profile.name}</span>
+                  <span className="block text-[10.5px] text-slate-500">Switch profile</span>
+                </span>
+              )}
+            </Link>
+          )}
           {open && data?.snapshot && (
             <div className="rounded-xl border border-white/[0.06] p-3">
               <p className="eyebrow">Snapshot {String(data.snapshot.id).padStart(2, "0")}</p>
@@ -118,7 +143,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="min-w-0 flex-1">
         {/* Drag strip: room on the right for the desktop window's buttons. */}
         <div className="drag sticky top-0 z-10 flex h-10 items-center justify-between pl-8 pr-40">
-          <span className="eyebrow">Karuta / {current?.label ?? ""}</span>
+          <span className="eyebrow">
+            Karuta / {profile ? `${profile.name} / ` : ""}
+            {current?.label ?? ""}
+          </span>
           {data?.snapshot && <span className="eyebrow">{data.cards.length} cards</span>}
         </div>
         <main className="mx-auto px-8 pb-12 pt-2" style={{ maxWidth: settings.fullWidth ? "none" : settings.contentWidth }}>

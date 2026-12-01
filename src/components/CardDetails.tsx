@@ -137,6 +137,11 @@ function Details({
                 <Icon name="star" size={11} filled={card.favoriteSeries} /> {card.favoriteSeries ? "Favorite series" : "Favorite series?"}
               </button>
             </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="rounded-lg border border-white/10 bg-black/30 px-2.5 py-1 font-mono text-sm tracking-wide text-white select-all">{card.code}</span>
+              <CopyChip text={card.code} label="Copy code" />
+              <CopyChip text={`k!view ${card.code}`} label="Copy k!view" />
+            </div>
             <div className="mt-4 flex items-end gap-3">
               <span className="text-5xl font-semibold leading-none tabular-nums text-white">{card.score}</span>
               <div className="pb-1">
@@ -225,6 +230,27 @@ function Details({
         )}
       </div>
     </>
+  );
+}
+
+/** Small copy button that turns into a check for a moment. */
+function CopyChip({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        await navigator.clipboard.writeText(text);
+        sfx.copy();
+        setDone(true);
+        setTimeout(() => setDone(false), 1200);
+      }}
+      title={text}
+      className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs transition-colors ${done ? "bg-keep/90 text-slate-950" : "btn-glass text-slate-200"}`}
+    >
+      <Icon name={done ? "check" : "copy"} size={13} />
+      {done ? "Copied" : label}
+    </button>
   );
 }
 

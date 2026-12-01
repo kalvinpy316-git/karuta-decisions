@@ -28,6 +28,14 @@ Looked up automatically on AniList by character + series, and cached in `cache/i
 - **Shield** (next to the decision buttons): protected, meaning our guidelines recommend keeping the card. Protected cards never appear in burn exports.
 - **Star**: favorite a card. The small star on a series line, or "Favorite series" in the details panel, favorites every card from that series. Favorites count as protected, and the **Favorites** switch filters the table to them.
 
+The sidebar has **Favorites** and **Protected** tabs listing those cards. Protected cards are grouped by reason.
+
+## Profiles
+
+Each profile (a username) has its own ksheet, snapshots, decisions and favorites. Create, switch, rename or delete profiles in **Settings → Profiles**; the avatar at the bottom of the sidebar shows the active one. Settings and card art are shared by all profiles.
+
+Files: `data/app.db` (profiles, settings, art), `data/karuta.db` (the "Main" profile), `data/profiles/<id>.db` (the others). A backup from before profiles was added is in `data/backups/`.
+
 ## Search
 
 Any word order, punctuation-free (`re:dive` finds "Re: Dive"), word prefixes (`prin conn`), automatic acronyms (`hsr`) and built-in fan abbreviations (`jjba`, `jjk`, `fgo`…). Add your own in **Settings → Search abbreviations**. The logic is in `src/lib/search.ts`.

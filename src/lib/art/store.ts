@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { eq } from "drizzle-orm";
-import { getDb } from "../db";
+import { getAppDb } from "../db";
 import { art } from "../db/schema";
 import { searchCharacters } from "./anilist";
 import { artKey, scoreCandidates, verdict } from "./match";
@@ -21,7 +21,7 @@ g.__artQueue ??= { queue: new Map(), running: false, current: null };
 const Q = g.__artQueue;
 
 export async function listArt(): Promise<ArtRow[]> {
-  return (await getDb()).select().from(art);
+  return (await getAppDb()).select().from(art);
 }
 
 export function pendingKeys(): string[] {
@@ -73,7 +73,7 @@ async function resolveAutomatically(key: string, item: Item) {
 const describe = (c: { name: string; media: string[] }) => `${c.name}${c.media[0] ? ` · ${c.media[0]}` : ""}`;
 
 async function save(key: string, item: Item, v: Omit<ArtRow, "key" | "character" | "series" | "updatedAt">) {
-  const db = await getDb();
+  const db = await getAppDb();
   const [old] = await db.select().from(art).where(eq(art.key, key));
   if (old?.file && old.file !== v.file) removeFile(old.file);
   const row = { key, character: item.character, series: item.series, ...v, updatedAt: Date.now() };
@@ -130,7 +130,7 @@ export async function setManual(item: Item, input: { url: string; label?: string
 /** Forget the art (and its file) and look it up again automatically. */
 export async function resetArt(item: Item) {
   const key = artKey(item.character, item.series);
-  const db = await getDb();
+  const db = await getAppDb();
   const [old] = await db.select().from(art).where(eq(art.key, key));
   if (old?.file) removeFile(old.file);
   await db.delete(art).where(eq(art.key, key));
@@ -140,7 +140,7 @@ export async function resetArt(item: Item) {
 /** You confirmed an unsure ("low") match: keep its image and stop flagging it. */
 export async function confirmSuggestion(item: Item) {
   const key = artKey(item.character, item.series);
-  const db = await getDb();
+  const db = await getAppDb();
   const [row] = await db.select().from(art).where(eq(art.key, key));
   if (!row?.file) throw new Error("There is no suggested image to confirm.");
   await db.update(art).set({ status: "manual", confidence: 1, updatedAt: Date.now() }).where(eq(art.key, key));

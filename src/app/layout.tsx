@@ -4,6 +4,7 @@ import { AppShell } from "@/components/AppShell";
 import { ArtProvider } from "@/components/art";
 import { DetailsProvider } from "@/components/CardDetails";
 import { SettingsProvider } from "@/components/useSettings";
+import { ProfilesProvider } from "@/components/useProfiles";
 import { CollectionProvider } from "@/components/useCollection";
 import "./globals.css";
 
@@ -21,13 +22,15 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="en" className="dark">
       <body className={`${geistSans.variable} ${geistMono.variable} ${serif.variable} min-h-screen font-sans text-slate-200 antialiased`}>
         <SettingsProvider>
-          <CollectionProvider>
-            <ArtProvider>
-              <DetailsProvider>
-                <AppShell>{children}</AppShell>
-              </DetailsProvider>
-            </ArtProvider>
-          </CollectionProvider>
+          <ProfilesProvider>
+            <CollectionProvider>
+              <ArtProvider>
+                <DetailsProvider>
+                  <AppShell>{children}</AppShell>
+                </DetailsProvider>
+              </ArtProvider>
+            </CollectionProvider>
+          </ProfilesProvider>
         </SettingsProvider>
       </body>
     </html>

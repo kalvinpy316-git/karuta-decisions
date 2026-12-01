@@ -55,6 +55,8 @@ export const CREATE_SQL = [
   `CREATE TABLE IF NOT EXISTS rules (name TEXT PRIMARY KEY, json TEXT NOT NULL, first_used_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS favorites (kind TEXT NOT NULL, key TEXT NOT NULL, label TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (kind, key))`,
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL, file TEXT NOT NULL, created_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS art (key TEXT PRIMARY KEY, character TEXT NOT NULL, series TEXT NOT NULL, status TEXT NOT NULL, file TEXT, source TEXT, anilist_id INTEGER, matched TEXT, confidence REAL, updated_at INTEGER NOT NULL)`,
 ];
 
