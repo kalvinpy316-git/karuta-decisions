@@ -1,0 +1,76 @@
+"use client";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import type { Choice, CollectionView } from "@/lib/collection";
+
+interface Ctx {
+  data: CollectionView | null;
+  error: string | null;
+  reload: () => Promise<void>;
+  decide: (code: string, choice: Choice | null, note?: string) => Promise<void>;
+}
+
+const CollectionContext = createContext<Ctx | null>(null);
+
+/** One shared copy of the collection for every screen, so switching screens is instant. */
+export function CollectionProvider({ children }: { children: React.ReactNode }) {
+  const [data, setData] = useState<CollectionView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const dataRef = useRef(data);
+  useEffect(() => {
+    dataRef.current = data;
+  }, [data]);
+
+  const reload = useCallback(async () => {
+    try {
+      const res = await fetch("/api/collection", { cache: "no-store" });
+      if (!res.ok) throw new Error(`Server error ${res.status}`);
+      setData(await res.json());
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+
+  useEffect(() => {
+    reload();
+  }, [reload]);
+
+  /** Optimistic: update the card in place, then save. */
+  const decide = useCallback(
+    async (code: string, choice: Choice | null, note?: string) => {
+      const current = dataRef.current?.cards.find((c) => c.code === code);
+      const finalNote = note ?? current?.decision?.note ?? "";
+      setData((d) =>
+        d && {
+          ...d,
+          cards: d.cards.map((c) =>
+            c.code !== code ? c : { ...c, decision: choice ? { choice, note: finalNote, decidedAt: Date.now() } : null },
+          ),
+        },
+      );
+      const res = await fetch("/api/decisions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, choice, note: finalNote }),
+      });
+      if (!res.ok) {
+        setError((await res.json()).error ?? "Could not save the decision.");
+        reload();
+      }
+    },
+    [reload],
+  );
+
+  return <CollectionContext.Provider value={{ data, error, reload, decide }}>{children}</CollectionContext.Provider>;
+}
+
+export function useCollection(): Ctx {
+  const ctx = useContext(CollectionContext);
+  if (!ctx) throw new Error("useCollection must be inside CollectionProvider");
+  return ctx;
+}
+
+/** Cards the decision queue offers by default: new or borderline, not yet decided. */
+export function inQueue(c: CollectionView["cards"][number]) {
+  return !c.decision && (c.isNew || c.bucket === "review");
+}

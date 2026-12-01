@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { useCollection } from "@/components/useCollection";
-import { CopyButton, fmt } from "@/components/ui";
+import { CopyButton, PageHeader, fmt } from "@/components/ui";
 import { aiReviewText, burnCommands, burnPlan, tagCommands } from "@/lib/exports";
 import { rules } from "@/rules";
 
@@ -22,65 +22,62 @@ export default function ExportPage() {
     };
   }, [data]);
 
-  if (error) return <p className="text-rose-300">Could not load: {error}</p>;
-  if (!data || !out) return <p className="text-zinc-500">Loading…</p>;
-  if (!data.snapshot) return <p className="text-zinc-400">Import a ksheet first.</p>;
+  if (error) return <p className="text-burn">Could not load: {error}</p>;
+  if (!data || !out) return <p className="text-slate-500">Loading…</p>;
+  if (!data.snapshot) return <p className="text-slate-400">Import a ksheet first.</p>;
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-xl font-semibold text-zinc-100">Export</h1>
-        <p className="mt-1 text-sm text-zinc-500">
-          Copy these and paste them into Discord yourself. Nothing here talks to Discord.
-        </p>
-      </div>
+    <div className="mx-auto max-w-4xl space-y-5">
+      <PageHeader eyebrow="Export · paste it yourself" title="Copy &" accent="paste" subtitle="Nothing here talks to Discord. You paste every command yourself." />
 
       <Section
+        n={1}
         title="AI review"
-        subtitle={`${out.reviewCount} new and borderline cards as compact text. Paste it into a Claude chat, then record the verdicts in the Decision queue.`}
-        copy={out.review}
+        subtitle={`${out.reviewCount} new and borderline cards as compact text. Paste into a Claude chat, then note the verdicts in the Decision queue.`}
+        action={<CopyButton text={out.review} primary />}
       >
         <Pre text={out.review} />
       </Section>
 
       <Section
+        n={2}
         title="Tag commands"
-        subtitle={`Cards you marked Keep → tag "${rules.exportTags.keep}", Use → tag "${rules.exportTags.use}". Cards already carrying that tag are skipped.`}
-        copy={out.tags.join("\n")}
+        subtitle={`Keep → "${rules.exportTags.keep}", Use → "${rules.exportTags.use}". Cards that already carry the tag are skipped.`}
+        action={<CopyButton text={out.tags.join("\n")} />}
       >
         {out.tags.length ? <Pre text={out.tags.join("\n")} /> : <Empty>No cards marked Keep or Use yet.</Empty>}
-        <p className="mt-2 text-xs text-zinc-500">
-          First time: create the tags once with <span className="font-mono">k!tagcreate {rules.exportTags.keep}</span> and{" "}
-          <span className="font-mono">k!tagcreate {rules.exportTags.use}</span>. Check the command format in Karuta before pasting a long list.
+        <p className="mt-3 text-xs text-slate-500">
+          First time: create the tags with <span className="font-mono text-slate-400">k!tagcreate {rules.exportTags.keep}</span> and{" "}
+          <span className="font-mono text-slate-400">k!tagcreate {rules.exportTags.use}</span>. Try a short list first.
         </p>
       </Section>
 
       <Section
+        n={3}
         title="Burn commands"
         subtitle="Cards you marked Burn. Protected cards are never included."
-        copy={confirmed ? out.burns.join("\n") : ""}
-        copyLabel={confirmed ? "Copy" : "Confirm first"}
+        action={<CopyButton text={confirmed ? out.burns.join("\n") : ""} disabledLabel="Confirm first" />}
       >
         {out.plan.heldBack.length > 0 && (
-          <div className="mb-3 rounded-md bg-amber-500/10 p-3 text-sm text-amber-200 ring-1 ring-amber-500/30">
+          <div className="mb-4 rounded-xl border border-review/30 bg-review/[0.07] p-3 text-sm text-review">
             Held back {out.plan.heldBack.length} protected card{out.plan.heldBack.length === 1 ? "" : "s"} you marked Burn:{" "}
-            {out.plan.heldBack.map((c) => `${c.character} (${c.protectedBy.join(", ")})`).join("; ")}. Burn them by hand if you really mean it.
+            {out.plan.heldBack.map((c) => `${c.character} (${c.protectedBy.join(", ")})`).join("; ")}. Burn by hand if you really mean it.
           </div>
         )}
         {out.plan.burn.length ? (
           <>
-            <ul className="mb-3 grid gap-1 text-sm sm:grid-cols-2">
+            <ul className="mb-4 grid gap-2 sm:grid-cols-2">
               {out.plan.burn.map((c) => (
-                <li key={c.code} className="flex justify-between gap-3 rounded bg-zinc-900 px-3 py-1.5">
-                  <span>
-                    {c.character} <span className="text-zinc-500">· ed{c.edition} #{fmt(c.number)} · Q{c.quality}</span>
+                <li key={c.code} className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-black/20 px-3.5 py-2">
+                  <span className="text-sm text-white">
+                    {c.character} <span className="text-slate-500">· ed{c.edition} #{fmt(c.number)} · Q{c.quality}</span>
                   </span>
-                  <span className="font-mono text-xs text-zinc-500">{c.code}</span>
+                  <span className="font-mono text-[11px] text-slate-500">{c.code}</span>
                 </li>
               ))}
             </ul>
-            <label className="mb-3 flex items-center gap-2 text-sm text-zinc-300">
-              <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="accent-rose-500" />
+            <label className="mb-4 flex cursor-pointer items-center gap-2.5 text-sm text-slate-300">
+              <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="h-4 w-4 accent-[#ff6b81]" />
               I want to burn these {out.plan.burn.length} cards (about {fmt(out.burnTotal)} burn value). Burning can&apos;t be undone.
             </label>
             {confirmed && <Pre text={out.burns.join("\n")} />}
@@ -93,41 +90,32 @@ export default function ExportPage() {
   );
 }
 
-function Section({
-  title,
-  subtitle,
-  copy,
-  copyLabel,
-  children,
-}: {
-  title: string;
-  subtitle: string;
-  copy: string;
-  copyLabel?: string;
-  children: React.ReactNode;
-}) {
+function Section({ n, title, subtitle, action, children }: { n: number; title: string; subtitle: string; action: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="rounded-lg bg-zinc-900/40 p-5 ring-1 ring-zinc-800">
-      <div className="mb-3 flex items-start justify-between gap-4">
-        <div>
-          <h2 className="font-semibold text-zinc-100">{title}</h2>
-          <p className="mt-0.5 text-sm text-zinc-500">{subtitle}</p>
+    <section className="glass rounded-2xl p-6">
+      <div className="mb-4 flex items-start justify-between gap-6">
+        <div className="flex gap-4">
+          <span className="font-mono text-sm text-ice">{String(n).padStart(2, "0")}</span>
+          <div>
+            <h2 className="text-lg font-semibold text-white">{title}</h2>
+            <p className="mt-0.5 text-sm text-slate-400">{subtitle}</p>
+          </div>
         </div>
-        <CopyButton text={copy} label={copyLabel} />
+        <div className="shrink-0">{action}</div>
       </div>
-      {children}
+      <div className="pl-9">{children}</div>
     </section>
   );
 }
 
 function Pre({ text }: { text: string }) {
   return (
-    <pre className="max-h-80 overflow-auto rounded-md bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-300 ring-1 ring-zinc-800">
+    <pre className="max-h-80 overflow-auto rounded-xl border border-white/[0.06] bg-black/40 p-4 font-mono text-xs leading-relaxed text-slate-300">
       {text}
     </pre>
   );
 }
 
 function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="text-sm text-zinc-500">{children}</p>;
+  return <p className="text-sm text-slate-500">{children}</p>;
 }

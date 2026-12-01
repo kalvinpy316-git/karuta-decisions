@@ -3,8 +3,158 @@
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-serif: var(--font-instrument-serif);
+
+  --color-ink: #060a12; /* page */
+  --color-ice: #9ccbff; /* accent: focus, active, progress */
+  --color-ice-strong: #5fa8ff;
+  --color-flame: #ff6a2b; /* the one primary action */
+  --color-keep: #4ade9b;
+  --color-use: #7cc4ff;
+  --color-burn: #ff6b81;
+  --color-review: #f5c15b;
 }
 
 html {
   color-scheme: dark;
+}
+
+body {
+  background-color: var(--color-ink);
+  background-image:
+    radial-gradient(1200px 520px at 50% -180px, rgba(70, 140, 255, 0.16), transparent 70%),
+    radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: auto, 22px 22px;
+  background-attachment: fixed;
+}
+
+/* Frosted glass panel with a lit top edge. */
+.glass {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.02));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 18px 40px -24px rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+
+/* Spotlight: the focused item. */
+.spotlight {
+  border-color: rgba(156, 203, 255, 0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 0 0 1px rgba(156, 203, 255, 0.15),
+    0 0 40px -8px rgba(95, 168, 255, 0.35);
+}
+
+/* Small uppercase mono label. */
+.eyebrow {
+  font-family: var(--font-geist-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgb(148 163 184 / 0.75);
+}
+
+/* Aurora glow: animated gradient border, used on the primary drop target only. */
+@property --aurora-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+.aurora {
+  position: relative;
+  isolation: isolate;
+}
+.aurora::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(from var(--aurora-angle), #5fa8ff, #b78bff, #ff6a2b, #5fa8ff);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0.55;
+  animation: aurora-spin 6s linear infinite;
+  z-index: -1;
+  transition: opacity 0.2s;
+}
+.aurora:hover::before,
+.aurora[data-active="true"]::before {
+  opacity: 1;
+}
+@keyframes aurora-spin {
+  to {
+    --aurora-angle: 360deg;
+  }
+}
+
+/* Orange pill call to action. */
+.btn-flame {
+  background: linear-gradient(180deg, #ff8a4d, #f2531a);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 8px 24px -8px rgba(255, 106, 43, 0.65);
+}
+.btn-flame:hover {
+  filter: brightness(1.07);
+}
+.btn-flame:active {
+  transform: translateY(1px);
+}
+
+/* Glass pill for secondary actions. */
+.btn-glass {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.btn-glass:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+/* Desktop window: the top strip drags the window; controls inside it opt out. */
+.drag {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+kbd {
+  font-family: var(--font-geist-mono);
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom-width: 2px;
+  color: rgb(203 213 225);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aurora::before {
+    animation: none;
+  }
+  * {
+    transition-duration: 0s !important;
+  }
 }

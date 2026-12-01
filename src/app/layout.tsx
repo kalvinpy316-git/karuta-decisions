@@ -1,27 +1,25 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
-import { Nav } from "@/components/Nav";
+import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
+import { AppShell } from "@/components/AppShell";
+import { CollectionProvider } from "@/components/useCollection";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
+const serif = Instrument_Serif({ variable: "--font-instrument-serif", subsets: ["latin"], weight: "400", style: "italic" });
 
 export const metadata: Metadata = {
-  title: "Karuta Decision Dashboard",
+  title: "Karuta Decisions",
   description: "Keep, Use or Burn decisions from your ksheet export",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" className="dark">
-      <body className={`${geistSans.variable} ${geistMono.variable} min-h-screen bg-zinc-950 text-zinc-200 antialiased`}>
-        <header className="border-b border-zinc-800 bg-zinc-950/90">
-          <div className="mx-auto flex max-w-7xl items-center gap-6 px-6 py-3">
-            <span className="font-semibold text-zinc-100">Karuta Decisions</span>
-            <Nav />
-          </div>
-        </header>
-        <main className="mx-auto max-w-7xl px-6 py-6">{children}</main>
+      <body className={`${geistSans.variable} ${geistMono.variable} ${serif.variable} min-h-screen font-sans text-slate-200 antialiased`}>
+        <CollectionProvider>
+          <AppShell>{children}</AppShell>
+        </CollectionProvider>
       </body>
     </html>
   );

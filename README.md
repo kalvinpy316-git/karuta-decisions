@@ -4,9 +4,18 @@ A local web app that turns your daily Karuta `ksheet` CSV into Keep / Use / Burn
 
 ## Run it
 
-Double-click **`Start Dashboard.cmd`**. It opens http://localhost:3100 in your browser. Close the black window to stop the app.
+**Desktop app:** open **Karuta Decisions** from the Desktop or the Start menu. It opens in its own window.
+- The shortcuts come from `npm run desktop:shortcut`. Run it again if you move this folder.
+- After you change `src/` (for example `src/rules.ts`), the next start rebuilds the app first, which takes about a minute.
+- F5 or Ctrl+R reloads the window.
 
-(Or run `npm run dev` in this folder.)
+**In a browser (for development):** double-click `Start Dashboard.cmd`, or run `npm run dev`. Then open http://localhost:3100. Edits show up live.
+
+Both use the same `data/karuta.db`, so your decisions are shared.
+
+## Keyboard (Decision queue)
+
+`K` Keep · `U` Use · `B` Burn · `←` / `→` move. Clicking the active choice again clears it.
 
 ## Daily loop
 
@@ -30,5 +39,8 @@ Edit `src/rules.ts` (weights, Keep/Burn thresholds, protection rules, tag names)
 | `src/lib/exports.ts` | k!tag, k!burn and AI review text |
 | `src/lib/db/` | SQLite (libsql + Drizzle). The database file is `data/karuta.db` |
 | `data/` | ksheets and the database. Gitignored and never committed (it holds Discord IDs) |
+| `electron/main.cjs` | Desktop wrapper: rebuilds when needed, runs the app, opens the window |
+| `scripts/make-icon.mjs`, `scripts/make-shortcut.ps1` | Make the app icon and the Desktop / Start menu shortcuts |
+| `src/app/globals.css`, `src/components/ui.tsx` | Look and feel. See `Vault/01 Project/UI Design Direction.md` |
 
-To start over, stop the server and delete `data/karuta.db`.
+To start over, close the app and delete `data/karuta.db`.

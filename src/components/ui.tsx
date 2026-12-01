@@ -2,82 +2,184 @@
 import { useState } from "react";
 import type { Choice } from "@/lib/collection";
 import type { Bucket } from "@/lib/scoring";
+import { Icon } from "./icons";
 
-export const BUCKET_STYLE: Record<Bucket, string> = {
-  keep: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30",
-  review: "bg-amber-500/15 text-amber-300 ring-amber-500/30",
-  burn: "bg-rose-500/15 text-rose-300 ring-rose-500/30",
+export const fmt = (n: number) => n.toLocaleString("en-US");
+
+const BUCKET: Record<Bucket, { label: string; dot: string; text: string }> = {
+  keep: { label: "Keep", dot: "bg-keep shadow-[0_0_8px_var(--color-keep)]", text: "text-keep" },
+  review: { label: "Review", dot: "bg-review shadow-[0_0_8px_var(--color-review)]", text: "text-review" },
+  burn: { label: "Burn?", dot: "bg-burn shadow-[0_0_8px_var(--color-burn)]", text: "text-burn" },
 };
-export const BUCKET_LABEL: Record<Bucket, string> = { keep: "Keep", review: "Review", burn: "Burn?" };
 
 export function BucketBadge({ bucket }: { bucket: Bucket }) {
+  const b = BUCKET[bucket];
   return (
-    <span className={`inline-block rounded px-1.5 py-0.5 text-xs font-medium ring-1 ring-inset ${BUCKET_STYLE[bucket]}`}>
-      {BUCKET_LABEL[bucket]}
+    <span className={`inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-xs font-medium ${b.text}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${b.dot}`} />
+      {b.label}
     </span>
   );
 }
 
-export function Tag({ children, tone = "zinc" }: { children: React.ReactNode; tone?: "zinc" | "sky" | "violet" }) {
+export function Tag({ children, tone = "slate" }: { children: React.ReactNode; tone?: "slate" | "ice" | "violet" }) {
   const t = {
-    zinc: "bg-zinc-700/40 text-zinc-300",
-    sky: "bg-sky-500/15 text-sky-300",
-    violet: "bg-violet-500/15 text-violet-300",
+    slate: "border-white/10 text-slate-300",
+    ice: "border-ice/30 bg-ice/10 text-ice",
+    violet: "border-violet-400/30 bg-violet-400/10 text-violet-300",
   }[tone];
-  return <span className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-medium ${t}`}>{children}</span>;
+  return <span className={`inline-block rounded-full border px-1.5 py-px font-mono text-[10px] uppercase tracking-wider ${t}`}>{children}</span>;
 }
 
-const CHOICE_STYLE: Record<Choice, { on: string; label: string }> = {
-  keep: { on: "bg-emerald-600 text-white", label: "Keep" },
-  use: { on: "bg-sky-600 text-white", label: "Use" },
-  burn: { on: "bg-rose-600 text-white", label: "Burn" },
+/** Page heading: mono eyebrow, title with one serif-italic accent word, optional subtitle. */
+export function PageHeader({
+  eyebrow,
+  title,
+  accent,
+  subtitle,
+  right,
+}: {
+  eyebrow: string;
+  title: string;
+  accent: string;
+  subtitle?: React.ReactNode;
+  right?: React.ReactNode;
+}) {
+  return (
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <p className="eyebrow mb-2">{eyebrow}</p>
+        <h1 className="text-[34px] font-semibold leading-none tracking-tight text-white">
+          {title} <span className="font-serif text-[40px] font-normal text-ice">{accent}</span>
+        </h1>
+        {subtitle && <p className="mt-2 text-sm text-slate-400">{subtitle}</p>}
+      </div>
+      {right}
+    </div>
+  );
+}
+
+const CHOICE: Record<Choice, { label: string; key: string; on: string }> = {
+  keep: { label: "Keep", key: "K", on: "bg-keep/90 text-slate-950 shadow-[0_0_18px_-4px_var(--color-keep),inset_0_1px_0_rgba(255,255,255,.5)]" },
+  use: { label: "Use", key: "U", on: "bg-use/90 text-slate-950 shadow-[0_0_18px_-4px_var(--color-use),inset_0_1px_0_rgba(255,255,255,.5)]" },
+  burn: { label: "Burn", key: "B", on: "bg-burn/90 text-slate-950 shadow-[0_0_18px_-4px_var(--color-burn),inset_0_1px_0_rgba(255,255,255,.5)]" },
 };
 
+/** Tactile segmented Keep / Use / Burn. Clicking the active choice clears it. */
 export function DecisionButtons({
   value,
   onChange,
   size = "sm",
+  showKeys,
 }: {
   value: Choice | null;
   onChange: (c: Choice | null) => void;
   size?: "sm" | "lg";
+  showKeys?: boolean;
 }) {
-  const pad = size === "lg" ? "px-5 py-2 text-sm" : "px-2 py-0.5 text-xs";
+  const pad = size === "lg" ? "h-11 min-w-24 px-5 text-sm" : "h-7 px-2.5 text-xs";
   return (
-    <div className="inline-flex overflow-hidden rounded-md ring-1 ring-zinc-700">
-      {(Object.keys(CHOICE_STYLE) as Choice[]).map((c) => (
+    <div className="inline-flex gap-1 rounded-full border border-white/[0.08] bg-black/30 p-1 shadow-[inset_0_2px_6px_rgba(0,0,0,.5)]">
+      {(Object.keys(CHOICE) as Choice[]).map((c) => (
         <button
           key={c}
           type="button"
           onClick={() => onChange(value === c ? null : c)}
-          className={`${pad} font-medium transition-colors ${
-            value === c ? CHOICE_STYLE[c].on : "bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+          title={value === c ? "Click again to clear" : `${CHOICE[c].label} (${CHOICE[c].key})`}
+          className={`${pad} inline-flex items-center justify-center gap-2 rounded-full font-semibold transition-all active:translate-y-px ${
+            value === c ? CHOICE[c].on : "text-slate-400 hover:bg-white/[0.06] hover:text-white"
           }`}
-          title={value === c ? "Click again to clear" : CHOICE_STYLE[c].label}
         >
-          {CHOICE_STYLE[c].label}
+          {CHOICE[c].label}
+          {showKeys && <kbd className={value === c ? "border-black/20 bg-black/10 text-slate-900" : ""}>{CHOICE[c].key}</kbd>}
         </button>
       ))}
     </div>
   );
 }
 
-export function CopyButton({ text, label = "Copy", className = "" }: { text: string; label?: string; className?: string }) {
+/** Copy button that morphs into a check when done. */
+export function CopyButton({
+  text,
+  label = "Copy",
+  primary,
+  disabledLabel,
+}: {
+  text: string;
+  label?: string;
+  primary?: boolean;
+  disabledLabel?: string;
+}) {
   const [done, setDone] = useState(false);
+  const disabled = !text;
   return (
     <button
       type="button"
-      disabled={!text}
+      disabled={disabled}
       onClick={async () => {
         await navigator.clipboard.writeText(text);
         setDone(true);
-        setTimeout(() => setDone(false), 1200);
+        setTimeout(() => setDone(false), 1400);
       }}
-      className={`rounded-md bg-zinc-800 px-3 py-1.5 text-sm font-medium text-zinc-100 ring-1 ring-zinc-700 hover:bg-zinc-700 disabled:opacity-40 ${className}`}
+      className={`inline-flex h-9 items-center justify-center gap-2 overflow-hidden rounded-full text-sm font-semibold text-white transition-all duration-300 disabled:cursor-not-allowed disabled:opacity-40 ${
+        done ? "w-9 bg-keep/90 px-0 text-slate-950" : `px-4 ${primary ? "btn-flame" : "btn-glass"}`
+      }`}
     >
-      {done ? "Copied" : label}
+      {done ? <Icon name="check" size={18} /> : <><Icon name="copy" size={15} />{disabled && disabledLabel ? disabledLabel : label}</>}
     </button>
   );
 }
 
-export const fmt = (n: number) => n.toLocaleString("en-US");
+/** Pill segmented control. */
+export function Segmented<T extends string>({
+  value,
+  onChange,
+  options,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; label: React.ReactNode }[];
+}) {
+  return (
+    <div className="inline-flex gap-0.5 rounded-full border border-white/[0.08] bg-black/25 p-1">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          onClick={() => onChange(o.value)}
+          className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors ${
+            value === o.value ? "bg-white/[0.1] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]" : "text-slate-400 hover:text-slate-100"
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)} className="inline-flex items-center gap-2 text-xs text-slate-300">
+      <span className={`relative h-5 w-9 rounded-full border transition-colors ${checked ? "border-flame/60 bg-flame" : "border-white/10 bg-white/[0.06]"}`}>
+        <span
+          className={`absolute top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-full bg-white shadow transition-all ${checked ? "left-[18px]" : "left-[2px] opacity-70"}`}
+        />
+      </span>
+      {label}
+    </button>
+  );
+}
+
+export function Stat({ label, value, tone }: { label: string; value: number; tone?: Bucket | "ice" }) {
+  const color = tone === "ice" ? "text-ice" : tone ? BUCKET[tone].text : "text-white";
+  return (
+    <div className="glass rounded-2xl px-4 py-3">
+      <p className="eyebrow flex items-center gap-1.5">
+        {tone && tone !== "ice" && <span className={`h-1.5 w-1.5 rounded-full ${BUCKET[tone].dot}`} />}
+        {label}
+      </p>
+      <p className={`mt-1 text-[28px] font-semibold leading-none tabular-nums tracking-tight ${color}`}>{fmt(value)}</p>
+    </div>
+  );
+}

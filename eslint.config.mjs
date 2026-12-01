@@ -15,10 +15,16 @@ const eslintConfig = [
     ignores: [
       "node_modules/**",
       ".next/**",
+      ".next-desktop/**",
       "out/**",
       "build/**",
       "next-env.d.ts",
     ],
+  },
+  {
+    // Electron's main process is CommonJS.
+    files: ["electron/**/*.cjs"],
+    rules: { "@typescript-eslint/no-require-imports": "off" },
   },
 ];
 

@@ -1,6 +1,8 @@
 "use client";
 import { useRef, useState } from "react";
+import { Icon } from "./icons";
 
+/** The one primary action, so it gets the aurora glow border. */
 export function ImportDrop({ onImported, compact }: { onImported: () => void; compact?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
@@ -19,7 +21,7 @@ export function ImportDrop({ onImported, compact }: { onImported: () => void; co
       else {
         setMsg({
           kind: "ok",
-          text: `Imported ${body.snapshot.rowCount} cards from ${body.snapshot.fileName} (snapshot #${body.snapshot.id}).`,
+          text: `Imported ${body.snapshot.rowCount} cards · snapshot ${String(body.snapshot.id).padStart(2, "0")}`,
           warnings: body.warnings,
         });
         onImported();
@@ -36,6 +38,7 @@ export function ImportDrop({ onImported, compact }: { onImported: () => void; co
       <div
         role="button"
         tabIndex={0}
+        data-active={over || busy}
         onClick={() => input.current?.click()}
         onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && input.current?.click()}
         onDragOver={(e) => {
@@ -49,14 +52,19 @@ export function ImportDrop({ onImported, compact }: { onImported: () => void; co
           const f = e.dataTransfer.files[0];
           if (f) upload(f);
         }}
-        className={`cursor-pointer rounded-lg border-2 border-dashed text-center transition-colors ${
-          compact ? "px-4 py-3" : "px-6 py-12"
-        } ${over ? "border-sky-400 bg-sky-500/10" : "border-zinc-700 hover:border-zinc-500"}`}
+        className={`aurora glass flex cursor-pointer items-center gap-4 rounded-2xl transition-colors ${
+          compact ? "px-4 py-3" : "flex-col px-8 py-14 text-center"
+        } ${over ? "bg-ice/[0.06]" : ""}`}
       >
-        <p className="text-sm text-zinc-300">
-          {busy ? "Importing…" : <>Drop today&apos;s <span className="font-mono">ksheet</span> CSV here, or click to choose it</>}
-        </p>
-        {!compact && <p className="mt-1 text-xs text-zinc-500">Stays on this PC. Each import is saved as a dated snapshot.</p>}
+        <span className={`grid shrink-0 place-items-center rounded-full btn-flame text-white ${compact ? "h-9 w-9" : "h-14 w-14"}`}>
+          <Icon name="upload" size={compact ? 17 : 24} />
+        </span>
+        <div className={compact ? "min-w-0" : ""}>
+          <p className="text-sm font-medium text-white">
+            {busy ? "Importing…" : over ? "Drop to import" : compact ? "Import today's ksheet" : "Drop your ksheet CSV here"}
+          </p>
+          <p className="mt-0.5 text-xs text-slate-400">{compact ? "Drop the CSV or click" : "or click to choose it · stays on this PC · saved as a dated snapshot"}</p>
+        </div>
         <input
           ref={input}
           type="file"
@@ -70,10 +78,10 @@ export function ImportDrop({ onImported, compact }: { onImported: () => void; co
         />
       </div>
       {msg && (
-        <div className={`mt-2 text-sm ${msg.kind === "ok" ? "text-emerald-300" : "text-rose-300"}`}>
+        <div className={`mt-2 text-xs ${msg.kind === "ok" ? "text-keep" : "text-burn"}`}>
           {msg.text}
           {msg.warnings?.length ? (
-            <ul className="mt-1 list-disc pl-5 text-xs text-amber-300">
+            <ul className="mt-1 list-disc pl-5 text-review">
               {msg.warnings.map((w) => (
                 <li key={w}>{w}</li>
               ))}
