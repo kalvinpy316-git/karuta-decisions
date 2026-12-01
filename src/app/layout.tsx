@@ -3,6 +3,7 @@ import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import { AppShell } from "@/components/AppShell";
 import { ArtProvider } from "@/components/art";
 import { DetailsProvider } from "@/components/CardDetails";
+import { SettingsProvider } from "@/components/useSettings";
 import { CollectionProvider } from "@/components/useCollection";
 import "./globals.css";
 
@@ -19,13 +20,15 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en" className="dark">
       <body className={`${geistSans.variable} ${geistMono.variable} ${serif.variable} min-h-screen font-sans text-slate-200 antialiased`}>
-        <CollectionProvider>
-          <ArtProvider>
-            <DetailsProvider>
-              <AppShell>{children}</AppShell>
-            </DetailsProvider>
-          </ArtProvider>
-        </CollectionProvider>
+        <SettingsProvider>
+          <CollectionProvider>
+            <ArtProvider>
+              <DetailsProvider>
+                <AppShell>{children}</AppShell>
+              </DetailsProvider>
+            </ArtProvider>
+          </CollectionProvider>
+        </SettingsProvider>
       </body>
     </html>
   );

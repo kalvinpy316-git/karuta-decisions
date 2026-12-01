@@ -23,9 +23,22 @@ Both use the same `data/karuta.db`, so your decisions are shared.
 
 Looked up automatically on AniList by character + series, and cached in `cache/images/` (gitignored). The sidebar shows "Finding art" while lookups run, about 27 a minute. Unsure matches get a yellow **?**. To fix one, open the card's details → **Change art**: pick another AniList match, paste a link, upload a file, or paste a screenshot with Ctrl+V.
 
+## Favorites and protection
+
+- **Shield** (next to the decision buttons): protected, meaning our guidelines recommend keeping the card. Protected cards never appear in burn exports.
+- **Star**: favorite a card. The small star on a series line, or "Favorite series" in the details panel, favorites every card from that series. Favorites count as protected, and the **Favorites** switch filters the table to them.
+
+## Search
+
+Any word order, punctuation-free (`re:dive` finds "Re: Dive"), word prefixes (`prin conn`), automatic acronyms (`hsr`) and built-in fan abbreviations (`jjba`, `jjk`, `fgo`…). Add your own in **Settings → Search abbreviations**. The logic is in `src/lib/search.ts`.
+
+## Settings
+
+The **Settings** tab (gear icon) has page width (or full window), the details-panel width, table columns, sound (on/off, volume, preview) and search abbreviations. Settings are stored in the database, so the desktop app and the browser share them.
+
 ## Sound
 
-Every sound is synthesized in the app (`src/lib/sfx.ts`), so there are no audio files. Mute and volume are at the bottom of the sidebar; expand the sidebar to see the volume slider.
+Every sound is synthesized in the app (`src/lib/sfx.ts`), so there are no audio files. The speaker icon in the sidebar is a quick mute; volume and previews are in Settings.
 
 ## Daily loop
 

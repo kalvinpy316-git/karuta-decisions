@@ -12,7 +12,10 @@ import {
 } from "@tanstack/react-table";
 import type { CardView, Choice } from "@/lib/collection";
 import type { Bucket } from "@/lib/scoring";
-import { BucketBadge, DecisionButtons, Segmented, Switch, Tag, fmt } from "./ui";
+import { BucketBadge, CardMarks, DecisionButtons, Segmented, SeriesStar, Switch, Tag, fmt } from "./ui";
+import { useCollection } from "./useCollection";
+import { useSettings } from "./useSettings";
+import { buildIndex, matches } from "@/lib/search";
 import { Icon } from "./icons";
 import { CardArt } from "./art";
 import { useCardDetails } from "./CardDetails";
@@ -29,10 +32,16 @@ export function CardTable({ cards, onDecide }: { cards: CardView[]; onDecide: (c
   const [bucket, setBucket] = useState<BucketFilter>("all");
   const [decision, setDecision] = useState<DecisionFilter>("all");
   const [newOnly, setNewOnly] = useState(false);
-  const [visibility, setVisibility] = useState<VisibilityState>({ fights: false, dropQuality: false, effort: false, obtained: false });
+  const [favOnly, setFavOnly] = useState(false);
   const [showCols, setShowCols] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const { open: openDetails } = useCardDetails();
+  const { favorite } = useCollection();
+  const { settings, update } = useSettings();
+  const visibility: VisibilityState = settings.columns;
+
+  // Search index per card: words, acronyms, built-in and your own abbreviations.
+  const index = useMemo(() => new Map(cards.map((c) => [c.code, buildIndex(c, settings.aliases)])), [cards, settings.aliases]);
 
   const rows = useMemo(
     () =>
@@ -40,9 +49,10 @@ export function CardTable({ cards, onDecide }: { cards: CardView[]; onDecide: (c
         (c) =>
           (bucket === "all" || c.bucket === bucket) &&
           (!newOnly || c.isNew) &&
+          (!favOnly || c.favorite || c.favoriteSeries) &&
           (decision === "all" || (decision === "undecided" ? !c.decision : c.decision?.choice === decision)),
       ),
-    [cards, bucket, newOnly, decision],
+    [cards, bucket, newOnly, favOnly, decision],
   );
 
   const counts = useMemo(() => {
@@ -68,7 +78,10 @@ export function CardTable({ cards, onDecide }: { cards: CardView[]; onDecide: (c
                   {c.frame && <Tag tone="violet">{c.frame}</Tag>}
                   {c.tag && <Tag tone="violet">#{c.tag}</Tag>}
                 </div>
-                <div className="mt-0.5 text-xs text-slate-500">{c.series}</div>
+                <div className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
+                  {c.series}
+                  <SeriesStar on={c.favoriteSeries} onToggle={(on) => favorite("series", c.series, on)} />
+                </div>
               </div>
             </div>
           );
@@ -134,10 +147,18 @@ export function CardTable({ cards, onDecide }: { cards: CardView[]; onDecide: (c
       col.display({
         id: "decide",
         header: "Decision",
-        cell: (i) => <DecisionButtons value={i.row.original.decision?.choice ?? null} onChange={(c) => onDecide(i.row.original.code, c)} />,
+        cell: (i) => {
+          const c = i.row.original;
+          return (
+            <div className="flex items-center gap-1.5">
+              <CardMarks protectedBy={c.protectedBy} favorite={c.favorite} onFavorite={(on) => favorite("card", c.code, on)} />
+              <DecisionButtons value={c.decision?.choice ?? null} onChange={(ch) => onDecide(c.code, ch)} />
+            </div>
+          );
+        },
       }),
     ],
-    [onDecide, copied],
+    [onDecide, copied, favorite],
   );
 
   const table = useReactTable({
@@ -146,10 +167,13 @@ export function CardTable({ cards, onDecide }: { cards: CardView[]; onDecide: (c
     state: { sorting, globalFilter: search, columnVisibility: visibility },
     onSortingChange: setSorting,
     onGlobalFilterChange: setSearch,
-    onColumnVisibilityChange: setVisibility,
+    onColumnVisibilityChange: (updater) => {
+      const next = typeof updater === "function" ? updater(visibility) : updater;
+      update({ columns: next as Record<string, boolean> });
+    },
     globalFilterFn: (row, _id, q: string) => {
-      const c = row.original;
-      return `${c.character} ${c.series} ${c.code} ${c.tag} ${c.alias}`.toLowerCase().includes(q.toLowerCase());
+      const i = index.get(row.original.code);
+      return i ? matches(i, q) : true;
     },
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
@@ -166,7 +190,8 @@ export function CardTable({ cards, onDecide }: { cards: CardView[]; onDecide: (c
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search character, series, code"
+            placeholder="Search: name, series, jjk, re:dive…"
+            title="Any word order. Abbreviations work (jjba, jjk, hsr, fgo…). Add your own in Settings."
             className="w-full bg-transparent text-sm placeholder:text-slate-600 focus:outline-none"
           />
         </label>
@@ -192,6 +217,7 @@ export function CardTable({ cards, onDecide }: { cards: CardView[]; onDecide: (c
           <option value="burn">Marked Burn</option>
         </select>
         <Switch checked={newOnly} onChange={setNewOnly} label="New only" />
+        <Switch checked={favOnly} onChange={setFavOnly} label="Favorites" />
         <div className="relative ml-auto">
           <button type="button" onClick={() => setShowCols((s) => !s)} className="btn-glass inline-flex h-9 items-center gap-2 rounded-full px-3 text-xs text-slate-300">
             <Icon name="columns" size={15} /> Columns
@@ -242,7 +268,7 @@ export function CardTable({ cards, onDecide }: { cards: CardView[]; onDecide: (c
                 }}
                 onMouseDown={(e) => e.detail > 1 && e.preventDefault()} // no text selection on double-click
                 title="Double-click for details"
-                className="cursor-default border-t border-white/[0.04] transition-colors hover:bg-white/[0.025]"
+                className="group/row cursor-default border-t border-white/[0.04] transition-colors hover:bg-white/[0.025]"
               >
                 {r.getVisibleCells().map((c) => (
                   <td key={c.id} className="px-4 py-2.5 align-middle">

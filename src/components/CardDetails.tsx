@@ -6,7 +6,8 @@ import { sfx } from "@/lib/sfx";
 import { CardArt, useArt } from "./art";
 import { Icon } from "./icons";
 import { useCollection } from "./useCollection";
-import { BucketBadge, DecisionButtons, Tag, fmt } from "./ui";
+import { BucketBadge, CardMarks, DecisionButtons, Tag, fmt } from "./ui";
+import { useSettings } from "./useSettings";
 
 const DetailsContext = createContext<{ open: (code: string) => void }>({ open: () => {} });
 export const useCardDetails = () => useContext(DetailsContext);
@@ -33,6 +34,7 @@ export function DetailsProvider({ children }: { children: React.ReactNode }) {
 
 function Drawer({ code, onClose }: { code: string | null; onClose: () => void }) {
   const { data, decide } = useCollection();
+  const { settings } = useSettings();
   const card = data?.cards.find((c) => c.code === code) ?? null;
   const shown = !!card;
 
@@ -49,7 +51,8 @@ function Drawer({ code, onClose }: { code: string | null; onClose: () => void })
       <aside
         role="dialog"
         aria-label="Card details"
-        className={`glass absolute inset-y-0 right-0 flex w-[560px] max-w-[92vw] flex-col rounded-none border-y-0 border-r-0 bg-[#080d18]/95 transition-transform duration-300 ease-out ${
+        style={{ width: settings.drawerWidth }}
+        className={`glass absolute inset-y-0 right-0 flex max-w-[94vw] flex-col rounded-none border-y-0 border-r-0 bg-[#080d18]/95 transition-transform duration-300 ease-out ${
           shown ? "translate-x-0" : "translate-x-full"
         }`}
       >
@@ -73,34 +76,38 @@ function Details({
   const [note, setNote] = useState(card.decision?.note ?? "");
   const [picker, setPicker] = useState(false);
   const { info } = useArt(card.character, card.series);
+  const { favorite } = useCollection();
+  const { settings } = useSettings();
+  const big = settings.drawerWidth >= 700;
   const w = rules.weights as Record<string, number>;
   const labels: Record<string, string> = { print: "Low print", wishlists: "Wishlists", quality: "Quality", burnValue: "Burn value", edition: "Edition" };
 
   return (
     <>
-      <div className="drag flex h-10 shrink-0 items-center justify-between pl-6 pr-3">
-        <span className="eyebrow">Card details · {card.code}</span>
-        <button type="button" onClick={onClose} className="no-drag rounded-full px-2 py-1 text-xs text-slate-400 hover:bg-white/[0.06] hover:text-white" title="Close (Esc)">
-          Close <kbd>Esc</kbd>
+      {/* Close sits on the left: the desktop window's own buttons cover the top-right corner. */}
+      <div className="drag flex h-10 shrink-0 items-center gap-3 pl-4 pr-40">
+        <button type="button" onClick={onClose} className="no-drag inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-xs text-slate-300 hover:bg-white/[0.06] hover:text-white" title="Close (Esc)">
+          <Icon name="chevron" size={14} /> Close <kbd>Esc</kbd>
         </button>
+        <span className="eyebrow">Card details · {card.code}</span>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8">
-        <div className="flex gap-5">
-          <div className="shrink-0">
-            <CardArt character={card.character} series={card.series} frame={card.frame} size="md" />
+      <div className={`min-h-0 flex-1 overflow-y-auto pb-8 ${big ? "px-8" : "px-6"}`}>
+        <div className="flex gap-6">
+          <div className={`shrink-0 ${big ? "w-56" : "w-40"}`}>
+            <CardArt character={card.character} series={card.series} frame={card.frame} size={big ? "lg" : "md"} />
             <button
               type="button"
               onClick={() => {
                 setPicker((p) => !p);
                 sfx.tick();
               }}
-              className="btn-glass mt-2 w-40 rounded-full py-1.5 text-xs text-slate-200"
+              className="btn-glass mt-2 w-full rounded-full py-1.5 text-xs text-slate-200"
             >
               {picker ? "Hide art options" : "Change art"}
             </button>
             {info && (
-              <p className="mt-1.5 w-40 text-[10.5px] leading-snug text-slate-500">
+              <p className="mt-1.5 text-[10.5px] leading-snug text-slate-500">
                 {info.status === "manual" ? "Picked by you" : info.status === "found" ? "AniList match" : info.status === "low" ? "Possible match, see below" : info.status === "none" ? "No art found" : "Lookup failed"}
                 {info.matched && info.status !== "none" ? `: ${info.matched}` : ""}
               </p>
@@ -110,12 +117,26 @@ function Details({
           <div className="min-w-0 flex-1">
             <div className="mb-2 flex flex-wrap gap-1.5">
               {card.isNew && <Tag tone="ice">new</Tag>}
-              {card.protected && <Tag tone="violet">protected</Tag>}
               {card.tag && <Tag tone="violet">#{card.tag}</Tag>}
               {card.alias && <Tag>alias {card.alias}</Tag>}
             </div>
-            <h2 className="text-[28px] font-semibold leading-tight tracking-tight text-white">{card.character}</h2>
-            <p className="font-serif text-lg text-slate-400">{card.series}</p>
+            <div className="flex items-start justify-between gap-3">
+              <h2 className={`font-semibold leading-tight tracking-tight text-white ${big ? "text-[34px]" : "text-[28px]"}`}>{card.character}</h2>
+              <CardMarks size={18} protectedBy={card.protectedBy} favorite={card.favorite} onFavorite={(on) => favorite("card", card.code, on)} />
+            </div>
+            <p className="flex items-center gap-2 font-serif text-lg text-slate-400">
+              {card.series}
+              <button
+                type="button"
+                onClick={() => favorite("series", card.series, !card.favoriteSeries)}
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-sans text-[11px] transition-colors ${
+                  card.favoriteSeries ? "border-amber-300/40 bg-amber-300/10 text-amber-200" : "border-white/10 text-slate-500 hover:text-amber-200"
+                }`}
+                title="Favorite every card from this series (protects them from burn exports)"
+              >
+                <Icon name="star" size={11} filled={card.favoriteSeries} /> {card.favoriteSeries ? "Favorite series" : "Favorite series?"}
+              </button>
+            </p>
             <div className="mt-4 flex items-end gap-3">
               <span className="text-5xl font-semibold leading-none tabular-nums text-white">{card.score}</span>
               <div className="pb-1">

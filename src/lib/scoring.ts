@@ -16,7 +16,8 @@ const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const logShare = (v: number, cap: number) => clamp01(Math.log10(Math.max(0, v) + 1) / Math.log10(cap + 1));
 const fmt = (n: number) => n.toLocaleString("en-US");
 
-export function scoreCard(c: Card, r: Rules): Scored {
+/** `extraProtection`: reasons from outside the rules file, e.g. "favorite" when you starred the card or its series. */
+export function scoreCard(c: Card, r: Rules, extraProtection: string[] = []): Scored {
   const w = r.weights;
   const printShare = c.number > 0 ? clamp01(1 - Math.log10(c.number) / Math.log10(r.printFloor)) : 0;
   const parts = {
@@ -39,6 +40,7 @@ export function scoreCard(c: Card, r: Rules): Scored {
   if (p.morphed && c.morphed) protectedBy.push("morphed");
   if (p.trimmed && c.trimmed) protectedBy.push("trimmed");
   if (p.tagged && c.tag) protectedBy.push(`tag ${c.tag}`);
+  protectedBy.push(...extraProtection);
 
   let bucket: Bucket = score >= r.keepAtOrAbove ? "keep" : score < r.burnBelow ? "burn" : "review";
   const tagOverride = c.tag ? r.tagBuckets[c.tag] : undefined;

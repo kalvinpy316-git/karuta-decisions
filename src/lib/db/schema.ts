@@ -53,8 +53,28 @@ export const CREATE_SQL = [
   `CREATE TABLE IF NOT EXISTS snapshot_cards (snapshot_id INTEGER NOT NULL, code TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (snapshot_id, code))`,
   `CREATE TABLE IF NOT EXISTS decisions (code TEXT PRIMARY KEY, choice TEXT NOT NULL, decided_at INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '', rules_version TEXT NOT NULL, bucket_at_decision TEXT NOT NULL, score_at_decision INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS rules (name TEXT PRIMARY KEY, json TEXT NOT NULL, first_used_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS favorites (kind TEXT NOT NULL, key TEXT NOT NULL, label TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (kind, key))`,
+  `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS art (key TEXT PRIMARY KEY, character TEXT NOT NULL, series TEXT NOT NULL, status TEXT NOT NULL, file TEXT, source TEXT, anilist_id INTEGER, matched TEXT, confidence REAL, updated_at INTEGER NOT NULL)`,
 ];
+
+/** Favorites: kind "card" (key = card code) or "series" (key = normalized series name). */
+export const favorites = sqliteTable(
+  "favorites",
+  {
+    kind: text("kind", { enum: ["card", "series"] }).notNull(),
+    key: text("key").notNull(),
+    label: text("label").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.kind, t.key] })],
+);
+
+/** App settings as JSON values (layout, sound, columns, search abbreviations). */
+export const settings = sqliteTable("settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+});
 
 /**
  * Card art per character + series (all editions share one image).

@@ -1,37 +1,23 @@
-// UI sound effects, synthesized with Web Audio (no audio files). Off switch and volume live in localStorage.
-"use client";
+// UI sound effects, synthesized with Web Audio (no audio files).
+// On/off and volume come from the app settings (Settings → Sound) via configureSfx.
 
 type Wave = OscillatorType;
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
-const listeners = new Set<() => void>();
+const state = { on: true, volume: 0.5 };
 
-export function sfxSettings() {
-  if (typeof window === "undefined") return { on: false, volume: 0.5 };
-  return {
-    on: localStorage.getItem("sfx-on") !== "0",
-    volume: Number(localStorage.getItem("sfx-volume") ?? "0.5"),
-  };
-}
-
-export function setSfx(next: { on?: boolean; volume?: number }) {
-  if (next.on !== undefined) localStorage.setItem("sfx-on", next.on ? "1" : "0");
-  if (next.volume !== undefined) localStorage.setItem("sfx-volume", String(next.volume));
-  if (master) master.gain.value = sfxSettings().volume * 0.6;
-  listeners.forEach((l) => l());
-}
-
-export function onSfxChange(l: () => void) {
-  listeners.add(l);
-  return () => listeners.delete(l);
+export function configureSfx(next: { on: boolean; volume: number }) {
+  state.on = next.on;
+  state.volume = next.volume;
+  if (master) master.gain.value = state.volume * 0.6;
 }
 
 function audio() {
   if (!ctx) {
     ctx = new AudioContext();
     master = ctx.createGain();
-    master.gain.value = sfxSettings().volume * 0.6;
+    master.gain.value = state.volume * 0.6;
     // A gentle compressor keeps stacked sounds from clipping.
     const comp = ctx.createDynamicsCompressor();
     master.connect(comp).connect(ctx.destination);
@@ -79,7 +65,7 @@ function noise(o: { dur: number; from: number; to: number; gain?: number; at?: n
 }
 
 const play = (fn: () => void) => () => {
-  if (typeof window === "undefined" || !sfxSettings().on) return;
+  if (typeof window === "undefined" || !state.on || state.volume <= 0) return;
   try {
     fn();
   } catch {

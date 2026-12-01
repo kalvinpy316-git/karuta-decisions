@@ -99,6 +99,61 @@ export function DecisionButtons({
   );
 }
 
+/**
+ * Status icons next to a card's decision:
+ * shield = protected (our guidelines recommend keeping it; never in burn exports),
+ * star = your favorite card (click to toggle), small star on the series line = favorite series.
+ */
+export function CardMarks({
+  protectedBy,
+  favorite,
+  onFavorite,
+  size = 16,
+}: {
+  protectedBy: string[];
+  favorite: boolean;
+  onFavorite: (on: boolean) => void;
+  size?: number;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span
+        title={protectedBy.length ? `Protected: our guidelines recommend keeping this card (${protectedBy.join(", ")}). It never goes in a burn export.` : "Not protected"}
+        className={`grid h-7 w-7 place-items-center rounded-full ${protectedBy.length ? "bg-violet-400/10 text-violet-300" : "text-white/10"}`}
+      >
+        <Icon name="shield" size={size} filled={protectedBy.length > 0} />
+      </span>
+      <button
+        type="button"
+        onClick={() => onFavorite(!favorite)}
+        title={favorite ? "Favorite (click to remove)" : "Add to favorites"}
+        className={`grid h-7 w-7 place-items-center rounded-full transition-colors ${
+          favorite ? "bg-amber-300/10 text-amber-300" : "text-slate-600 hover:bg-white/[0.06] hover:text-amber-200"
+        }`}
+      >
+        <Icon name="star" size={size} filled={favorite} />
+      </button>
+    </span>
+  );
+}
+
+/** Small star to favorite a whole series. */
+export function SeriesStar({ on, onToggle, size = 12 }: { on: boolean; onToggle: (on: boolean) => void; size?: number }) {
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle(!on);
+      }}
+      title={on ? "Favorite series (click to remove)" : "Favorite this whole series"}
+      className={`inline-grid place-items-center rounded transition-colors ${on ? "text-amber-300" : "text-slate-600 opacity-0 group-hover/row:opacity-100 hover:text-amber-200"}`}
+    >
+      <Icon name="star" size={size} filled={on} />
+    </button>
+  );
+}
+
 /** Copy button that morphs into a check when done. */
 export function CopyButton({
   text,

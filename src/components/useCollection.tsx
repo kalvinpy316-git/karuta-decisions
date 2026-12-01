@@ -8,6 +8,7 @@ interface Ctx {
   error: string | null;
   reload: () => Promise<void>;
   decide: (code: string, choice: Choice | null, note?: string) => Promise<void>;
+  favorite: (kind: "card" | "series", key: string, on: boolean) => Promise<void>;
 }
 
 const CollectionContext = createContext<Ctx | null>(null);
@@ -64,7 +65,27 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
     [reload],
   );
 
-  return <CollectionContext.Provider value={{ data, error, reload, decide }}>{children}</CollectionContext.Provider>;
+  /** Star a card or a whole series. Reloads afterwards because favorites change protection and buckets. */
+  const favorite = useCallback(
+    async (kind: "card" | "series", key: string, on: boolean) => {
+      setData((d) =>
+        d && {
+          ...d,
+          cards: d.cards.map((c) =>
+            kind === "card" ? (c.code === key ? { ...c, favorite: on } : c) : c.series === key ? { ...c, favoriteSeries: on } : c,
+          ),
+        },
+      );
+      if (on) sfx.keep();
+      else sfx.clear();
+      const res = await fetch("/api/favorites", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, key, on }) });
+      if (!res.ok) sfx.error();
+      await reload();
+    },
+    [reload],
+  );
+
+  return <CollectionContext.Provider value={{ data, error, reload, decide, favorite }}>{children}</CollectionContext.Provider>;
 }
 
 export function useCollection(): Ctx {

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { inQueue, useCollection } from "@/components/useCollection";
-import { BucketBadge, DecisionButtons, PageHeader, Segmented, Tag, fmt } from "@/components/ui";
+import { BucketBadge, CardMarks, DecisionButtons, PageHeader, Segmented, Tag, fmt } from "@/components/ui";
 import type { CardView, Choice } from "@/lib/collection";
 import { CardArt } from "@/components/art";
 import { useCardDetails } from "@/components/CardDetails";
@@ -12,7 +12,7 @@ type Scope = "queue" | "all";
 const SEG_COLOR: Record<Choice, string> = { keep: "bg-keep", use: "bg-use", burn: "bg-burn" };
 
 export default function QueuePage() {
-  const { data, error, decide } = useCollection();
+  const { data, error, decide, favorite } = useCollection();
   const { open: openDetails } = useCardDetails();
   const [scope, setScope] = useState<Scope>("queue");
   const [idx, setIdx] = useState(0);
@@ -131,8 +131,8 @@ export default function QueuePage() {
               <CardArt character={card.character} series={card.series} frame={card.frame} size="md" className="-my-1" />
               <div className="min-w-0 flex-1">
                 <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                  <CardMarks protectedBy={card.protectedBy} favorite={card.favorite} onFavorite={(on) => favorite("card", card.code, on)} />
                   {card.isNew && <Tag tone="ice">new</Tag>}
-                  {card.protected && <Tag tone="violet">protected</Tag>}
                   {card.duplicates > 0 && <Tag>×{card.duplicates + 1} copies</Tag>}
                   {card.frame && <Tag tone="violet">frame {card.frame}</Tag>}
                 </div>

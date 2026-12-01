@@ -1,31 +1,27 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { inQueue, useCollection } from "./useCollection";
 import { Icon } from "./icons";
 import { useArtProgress } from "./art";
-import { onSfxChange, setSfx, sfx, sfxSettings } from "@/lib/sfx";
+import { sfx } from "@/lib/sfx";
+import { useSettings } from "./useSettings";
 
 const NAV = [
   { href: "/", label: "Cards", icon: "cards" as const },
   { href: "/queue", label: "Decision queue", icon: "queue" as const },
   { href: "/export", label: "Export", icon: "export" as const },
+  { href: "/settings", label: "Settings", icon: "gear" as const },
 ];
 
 /** Expanding icon rail (always there, takes little space) + a draggable top strip for the desktop window. */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const { data } = useCollection();
-  const [open, setOpen] = useState(false);
-
-  useEffect(() => setOpen(localStorage.getItem("rail-open") === "1"), []);
-  const toggle = () => {
-    setOpen((o) => {
-      localStorage.setItem("rail-open", o ? "0" : "1");
-      return !o;
-    });
-  };
+  const { settings, update } = useSettings();
+  const open = settings.railOpen;
+  const toggle = () => update({ railOpen: !open });
 
   // Stop a CSV dropped outside the import box from replacing the page.
   useEffect(() => {
@@ -125,49 +121,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <span className="eyebrow">Karuta / {current?.label ?? ""}</span>
           {data?.snapshot && <span className="eyebrow">{data.cards.length} cards</span>}
         </div>
-        <main className="mx-auto max-w-[1320px] px-8 pb-12 pt-2">{children}</main>
+        <main className="mx-auto px-8 pb-12 pt-2" style={{ maxWidth: settings.fullWidth ? "none" : settings.contentWidth }}>
+          {children}
+        </main>
       </div>
     </div>
   );
 }
 
-/** Sound on/off, plus a volume slider when the rail is expanded. */
+/** Quick mute. Volume and the sound list are in Settings → Sound. */
 function SoundToggle({ open }: { open: boolean }) {
-  const [s, setS] = useState({ on: true, volume: 0.5 });
-  useEffect(() => {
-    setS(sfxSettings());
-    const off = onSfxChange(() => setS(sfxSettings()));
-    return () => {
-      off();
-    };
-  }, []);
+  const { settings, update } = useSettings();
+  const on = settings.sfxOn;
   return (
     <div className="flex items-center gap-2">
       <button
         type="button"
         onClick={() => {
-          setSfx({ on: !s.on });
-          if (!s.on) setTimeout(sfx.keep, 0);
+          update({ sfxOn: !on });
+          if (!on) setTimeout(sfx.keep, 0);
         }}
-        title={s.on ? "Sound on (click to mute)" : "Sound off"}
-        className={`flex h-9 shrink-0 items-center gap-3 rounded-xl px-[11px] hover:bg-white/[0.04] ${s.on ? "text-slate-300" : "text-slate-600"}`}
+        title={on ? "Sound on (click to mute)" : "Sound off (click to unmute)"}
+        className={`flex h-9 w-full items-center gap-3 rounded-xl px-[11px] hover:bg-white/[0.04] ${on ? "text-slate-300" : "text-slate-600"}`}
       >
-        <Icon name={s.on ? "sound" : "mute"} />
-        {open && <span className="text-xs">{s.on ? "Sound" : "Muted"}</span>}
+        <Icon name={on ? "sound" : "mute"} />
+        {open && <span className="text-xs">{on ? "Sound on" : "Muted"}</span>}
       </button>
-      {open && s.on && (
-        <input
-          type="range"
-          min={0}
-          max={1}
-          step={0.05}
-          value={s.volume}
-          onChange={(e) => setSfx({ volume: Number(e.target.value) })}
-          onPointerUp={() => sfx.tick()}
-          aria-label="Sound volume"
-          className="h-1 w-full min-w-0 accent-[#9ccbff]"
-        />
-      )}
     </div>
   );
 }

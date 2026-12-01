@@ -1,6 +1,7 @@
 import { desc, eq, inArray, lt } from "drizzle-orm";
 import { getDb } from "./db";
-import { cards, decisions, rules as rulesTable, snapshotCards, snapshots } from "./db/schema";
+import { cards, decisions, favorites, rules as rulesTable, snapshotCards, snapshots } from "./db/schema";
+import { normalize } from "./art/match";
 import type { Card } from "./ksheet";
 import { rules } from "@/rules";
 import { rulesVersion, scoreCard, type Scored } from "./scoring";
@@ -10,6 +11,9 @@ export type Choice = "keep" | "use" | "burn";
 /** What the browser gets per card. Private ID columns (dropper, grabber, guild) are left out. */
 export interface CardView extends Omit<Card, "raw">, Scored {
   isNew: boolean;
+  /** You starred this card / its whole series. Either one protects it from burn exports. */
+  favorite: boolean;
+  favoriteSeries: boolean;
   duplicates: number; // other copies with same character + edition
   decision: { choice: Choice; note: string; decidedAt: number } | null;
   workerGrades: Record<string, string>;
@@ -22,6 +26,16 @@ export interface CollectionView {
   thresholds: { keepAtOrAbove: number; burnBelow: number };
   cards: CardView[];
 }
+
+async function loadFavorites() {
+  const rows = await (await getDb()).select().from(favorites);
+  return {
+    cards: new Set(rows.filter((r) => r.kind === "card").map((r) => r.key)),
+    series: new Set(rows.filter((r) => r.kind === "series").map((r) => r.key)),
+  };
+}
+
+const favoriteReasons = (card: boolean, series: boolean) => [...(card ? ["favorite"] : []), ...(series ? ["favorite series"] : [])];
 
 /** Store a parsed ksheet as a new dated snapshot. */
 export async function saveSnapshot(fileName: string, parsed: Card[]) {
@@ -97,8 +111,12 @@ export async function loadCollection(): Promise<CollectionView> {
   const dupCount = new Map<string, number>();
   for (const c of parsed) dupCount.set(dupKey(c), (dupCount.get(dupKey(c)) ?? 0) + 1);
 
+  const fav = await loadFavorites();
+
   const view = parsed.map((c): CardView => {
     const { raw, ...rest } = c;
+    const favorite = fav.cards.has(c.code);
+    const favoriteSeries = fav.series.has(normalize(c.series));
     const workerGrades: Record<string, string> = {};
     for (const k of ["style", "purity", "grabber", "dropper", "quickness", "toughness", "vanity"]) {
       workerGrades[k] = raw[`worker.${k}`] ?? "";
@@ -106,7 +124,9 @@ export async function loadCollection(): Promise<CollectionView> {
     const d = decided.get(c.code);
     return {
       ...rest,
-      ...scoreCard(c, rules),
+      ...scoreCard(c, rules, favoriteReasons(favorite, favoriteSeries)),
+      favorite,
+      favoriteSeries,
       isNew: isNew.has(c.code),
       duplicates: (dupCount.get(dupKey(c)) ?? 1) - 1,
       decision: d ? { choice: d.choice, note: d.note, decidedAt: d.decidedAt } : null,
@@ -125,7 +145,9 @@ export async function setDecision(code: string, choice: Choice | null, note: str
   }
   const [row] = await db.select().from(cards).where(eq(cards.code, code));
   if (!row) throw new Error(`Unknown card ${code}`);
-  const scored = scoreCard(JSON.parse(row.data), rules);
+  const card = JSON.parse(row.data) as Card;
+  const fav = await loadFavorites();
+  const scored = scoreCard(card, rules, favoriteReasons(fav.cards.has(code), fav.series.has(normalize(card.series))));
   const version = await ensureRulesRow();
   const values = {
     code,
