@@ -27,8 +27,9 @@ export const rules = {
   editionDefault: 0.5,
 
   /** Buckets by score. Between the two = Review (borderline). PLACEHOLDER: roughly the middle third. */
-  keepAtOrAbove: 50,
-  burnBelow: 30,
+  // 2026-11-30: narrowed from 50/30 on the first real ksheet (143 cards): queue 74 → 27.
+  keepAtOrAbove: 45,
+  burnBelow: 38,
 
   /** Cards that never appear in burn suggestions or burn exports. PLACEHOLDER thresholds. */
   protect: {
