@@ -1,0 +1,56 @@
+import { sqliteTable, text, integer, primaryKey } from "drizzle-orm/sqlite-core";
+
+/** Latest known fields for each card (JSON of the parsed Card, raw text included). */
+export const cards = sqliteTable("cards", {
+  code: text("code").primaryKey(),
+  data: text("data").notNull(),
+  firstSeenSnapshot: integer("first_seen_snapshot").notNull(),
+  lastSeenSnapshot: integer("last_seen_snapshot").notNull(),
+});
+
+/** One row per import. */
+export const snapshots = sqliteTable("snapshots", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  importedAt: integer("imported_at").notNull(),
+  fileName: text("file_name").notNull(),
+  rowCount: integer("row_count").notNull(),
+});
+
+/** Each card's fields as of an import. */
+export const snapshotCards = sqliteTable(
+  "snapshot_cards",
+  {
+    snapshotId: integer("snapshot_id").notNull(),
+    code: text("code").notNull(),
+    data: text("data").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.snapshotId, t.code] })],
+);
+
+/** Kalvin's Keep / Use / Burn choice per card. */
+export const decisions = sqliteTable("decisions", {
+  code: text("code").primaryKey(),
+  choice: text("choice", { enum: ["keep", "use", "burn"] }).notNull(),
+  decidedAt: integer("decided_at").notNull(),
+  note: text("note").notNull().default(""),
+  /** Which rules version (rules.name) scored the card when the choice was made. */
+  rulesVersion: text("rules_version").notNull(),
+  /** Bucket and score at decision time, for later comparison. */
+  bucketAtDecision: text("bucket_at_decision").notNull(),
+  scoreAtDecision: integer("score_at_decision").notNull(),
+});
+
+/** Every rules version that has been active (name = short hash of src/rules.ts values). */
+export const rules = sqliteTable("rules", {
+  name: text("name").primaryKey(),
+  json: text("json").notNull(),
+  firstUsedAt: integer("first_used_at").notNull(),
+});
+
+export const CREATE_SQL = [
+  `CREATE TABLE IF NOT EXISTS cards (code TEXT PRIMARY KEY, data TEXT NOT NULL, first_seen_snapshot INTEGER NOT NULL, last_seen_snapshot INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, imported_at INTEGER NOT NULL, file_name TEXT NOT NULL, row_count INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS snapshot_cards (snapshot_id INTEGER NOT NULL, code TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (snapshot_id, code))`,
+  `CREATE TABLE IF NOT EXISTS decisions (code TEXT PRIMARY KEY, choice TEXT NOT NULL, decided_at INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '', rules_version TEXT NOT NULL, bucket_at_decision TEXT NOT NULL, score_at_decision INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS rules (name TEXT PRIMARY KEY, json TEXT NOT NULL, first_used_at INTEGER NOT NULL)`,
+];
