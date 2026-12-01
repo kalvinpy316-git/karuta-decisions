@@ -13,9 +13,19 @@ A local web app that turns your daily Karuta `ksheet` CSV into Keep / Use / Burn
 
 Both use the same `data/karuta.db`, so your decisions are shared.
 
-## Keyboard (Decision queue)
+## Keyboard and mouse
 
-`K` Keep · `U` Use · `B` Burn · `←` / `→` move. Clicking the active choice again clears it.
+- **Double-click** any card (table row, queue card, up-next card) to open its details: score breakdown, cosmetics, worker grades, other copies, and **Change art**.
+- Decision queue: `K` Keep · `U` Use · `B` Burn · `←` / `→` move. Clicking the active choice again clears it.
+- `Esc` closes the details drawer.
+
+## Card art
+
+Looked up automatically on AniList by character + series, and cached in `cache/images/` (gitignored). The sidebar shows "Finding art" while lookups run, about 27 a minute. Unsure matches get a yellow **?**. To fix one, open the card's details → **Change art**: pick another AniList match, paste a link, upload a file, or paste a screenshot with Ctrl+V.
+
+## Sound
+
+Every sound is synthesized in the app (`src/lib/sfx.ts`), so there are no audio files. Mute and volume are at the bottom of the sidebar; expand the sidebar to see the volume slider.
 
 ## Daily loop
 

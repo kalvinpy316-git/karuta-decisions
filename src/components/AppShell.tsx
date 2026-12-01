@@ -4,6 +4,8 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { inQueue, useCollection } from "./useCollection";
 import { Icon } from "./icons";
+import { useArtProgress } from "./art";
+import { onSfxChange, setSfx, sfx, sfxSettings } from "@/lib/sfx";
 
 const NAV = [
   { href: "/", label: "Cards", icon: "cards" as const },
@@ -36,6 +38,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const art = useArtProgress();
   const queueCount = data?.cards.filter(inQueue).length ?? 0;
   const current = NAV.find((n) => n.href === path);
 
@@ -63,6 +66,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={n.href}
                 href={n.href}
+                onClick={() => !active && sfx.tick()}
                 title={open ? undefined : n.label}
                 className={`group relative flex h-10 items-center gap-3 rounded-xl px-[11px] text-sm transition-colors ${
                   active ? "bg-white/[0.07] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-100"
@@ -93,9 +97,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <p className="mt-0.5 font-mono text-[10.5px] text-slate-500">rules {data.rulesVersion}</p>
             </div>
           )}
+          {art.pending > 0 && (
+            <div className={`flex items-center gap-2 px-[13px] text-[11px] text-slate-400 ${open ? "" : "justify-center px-0"}`} title={`Finding card art: ${art.pending} left`}>
+              <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-ice" />
+              {open ? `Finding art · ${art.pending} left` : art.pending}
+            </div>
+          )}
+          <SoundToggle open={open} />
           <button
             type="button"
-            onClick={toggle}
+            onClick={() => {
+              sfx.tick();
+              toggle();
+            }}
             title={open ? "Collapse menu" : "Expand menu"}
             className="flex h-9 w-full items-center gap-3 rounded-xl px-[11px] text-slate-500 hover:bg-white/[0.04] hover:text-slate-200"
           >
@@ -113,6 +127,47 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
         <main className="mx-auto max-w-[1320px] px-8 pb-12 pt-2">{children}</main>
       </div>
+    </div>
+  );
+}
+
+/** Sound on/off, plus a volume slider when the rail is expanded. */
+function SoundToggle({ open }: { open: boolean }) {
+  const [s, setS] = useState({ on: true, volume: 0.5 });
+  useEffect(() => {
+    setS(sfxSettings());
+    const off = onSfxChange(() => setS(sfxSettings()));
+    return () => {
+      off();
+    };
+  }, []);
+  return (
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        onClick={() => {
+          setSfx({ on: !s.on });
+          if (!s.on) setTimeout(sfx.keep, 0);
+        }}
+        title={s.on ? "Sound on (click to mute)" : "Sound off"}
+        className={`flex h-9 shrink-0 items-center gap-3 rounded-xl px-[11px] hover:bg-white/[0.04] ${s.on ? "text-slate-300" : "text-slate-600"}`}
+      >
+        <Icon name={s.on ? "sound" : "mute"} />
+        {open && <span className="text-xs">{s.on ? "Sound" : "Muted"}</span>}
+      </button>
+      {open && s.on && (
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={s.volume}
+          onChange={(e) => setSfx({ volume: Number(e.target.value) })}
+          onPointerUp={() => sfx.tick()}
+          aria-label="Sound volume"
+          className="h-1 w-full min-w-0 accent-[#9ccbff]"
+        />
+      )}
     </div>
   );
 }

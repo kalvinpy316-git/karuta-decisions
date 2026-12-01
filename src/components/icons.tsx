@@ -38,6 +38,18 @@ const PATHS = {
     </>
   ),
   columns: <path d="M4 5h16v14H4zM9.5 5v14M14.5 5v14" />,
+  sound: (
+    <>
+      <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" />
+      <path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" />
+    </>
+  ),
+  mute: (
+    <>
+      <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" />
+      <path d="m16 9.5 5 5M21 9.5l-5 5" />
+    </>
+  ),
 };
 
 export type IconName = keyof typeof PATHS;

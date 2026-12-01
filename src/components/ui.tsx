@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { Choice } from "@/lib/collection";
 import type { Bucket } from "@/lib/scoring";
 import { Icon } from "./icons";
+import { sfx } from "@/lib/sfx";
 
 export const fmt = (n: number) => n.toLocaleString("en-US");
 
@@ -118,6 +119,7 @@ export function CopyButton({
       disabled={disabled}
       onClick={async () => {
         await navigator.clipboard.writeText(text);
+        sfx.copy();
         setDone(true);
         setTimeout(() => setDone(false), 1400);
       }}
@@ -146,7 +148,10 @@ export function Segmented<T extends string>({
         <button
           key={o.value}
           type="button"
-          onClick={() => onChange(o.value)}
+          onClick={() => {
+            if (o.value !== value) sfx.tick();
+            onChange(o.value);
+          }}
           className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors ${
             value === o.value ? "bg-white/[0.1] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]" : "text-slate-400 hover:text-slate-100"
           }`}
@@ -160,7 +165,15 @@ export function Segmented<T extends string>({
 
 export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
-    <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)} className="inline-flex items-center gap-2 text-xs text-slate-300">
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => {
+        sfx.tick();
+        onChange(!checked);
+      }}
+      className="inline-flex items-center gap-2 text-xs text-slate-300">
       <span className={`relative h-5 w-9 rounded-full border transition-colors ${checked ? "border-flame/60 bg-flame" : "border-white/10 bg-white/[0.06]"}`}>
         <span
           className={`absolute top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-full bg-white shadow transition-all ${checked ? "left-[18px]" : "left-[2px] opacity-70"}`}

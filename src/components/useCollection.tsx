@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { Choice, CollectionView } from "@/lib/collection";
+import { sfx } from "@/lib/sfx";
 
 interface Ctx {
   data: CollectionView | null;
@@ -40,6 +41,7 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
     async (code: string, choice: Choice | null, note?: string) => {
       const current = dataRef.current?.cards.find((c) => c.code === code);
       const finalNote = note ?? current?.decision?.note ?? "";
+      if (choice !== (current?.decision?.choice ?? null)) sfx[choice ?? "clear"]();
       setData((d) =>
         d && {
           ...d,
@@ -54,6 +56,7 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
         body: JSON.stringify({ code, choice, note: finalNote }),
       });
       if (!res.ok) {
+        sfx.error();
         setError((await res.json()).error ?? "Could not save the decision.");
         reload();
       }

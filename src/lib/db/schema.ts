@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, primaryKey } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, primaryKey, real } from "drizzle-orm/sqlite-core";
 
 /** Latest known fields for each card (JSON of the parsed Card, raw text included). */
 export const cards = sqliteTable("cards", {
@@ -53,4 +53,22 @@ export const CREATE_SQL = [
   `CREATE TABLE IF NOT EXISTS snapshot_cards (snapshot_id INTEGER NOT NULL, code TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (snapshot_id, code))`,
   `CREATE TABLE IF NOT EXISTS decisions (code TEXT PRIMARY KEY, choice TEXT NOT NULL, decided_at INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '', rules_version TEXT NOT NULL, bucket_at_decision TEXT NOT NULL, score_at_decision INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS rules (name TEXT PRIMARY KEY, json TEXT NOT NULL, first_used_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS art (key TEXT PRIMARY KEY, character TEXT NOT NULL, series TEXT NOT NULL, status TEXT NOT NULL, file TEXT, source TEXT, anilist_id INTEGER, matched TEXT, confidence REAL, updated_at INTEGER NOT NULL)`,
 ];
+
+/**
+ * Card art per character + series (all editions share one image).
+ * status: found (confident AniList match) · low (match flagged for review) · manual (you picked it) · none · error
+ */
+export const art = sqliteTable("art", {
+  key: text("key").primaryKey(),
+  character: text("character").notNull(),
+  series: text("series").notNull(),
+  status: text("status", { enum: ["found", "low", "manual", "none", "error"] }).notNull(),
+  file: text("file"),
+  source: text("source"),
+  anilistId: integer("anilist_id"),
+  matched: text("matched"),
+  confidence: real("confidence"),
+  updatedAt: integer("updated_at").notNull(),
+});

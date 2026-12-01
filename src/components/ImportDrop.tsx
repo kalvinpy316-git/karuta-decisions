@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { Icon } from "./icons";
+import { sfx } from "@/lib/sfx";
 
 /** The one primary action, so it gets the aurora glow border. */
 export function ImportDrop({ onImported, compact }: { onImported: () => void; compact?: boolean }) {
@@ -17,8 +18,11 @@ export function ImportDrop({ onImported, compact }: { onImported: () => void; co
     try {
       const res = await fetch("/api/import", { method: "POST", body: fd });
       const body = await res.json();
-      if (!res.ok) setMsg({ kind: "err", text: body.error });
-      else {
+      if (!res.ok) {
+        sfx.error();
+        setMsg({ kind: "err", text: body.error });
+      } else {
+        sfx.success();
         setMsg({
           kind: "ok",
           text: `Imported ${body.snapshot.rowCount} cards · snapshot ${String(body.snapshot.id).padStart(2, "0")}`,
@@ -27,6 +31,7 @@ export function ImportDrop({ onImported, compact }: { onImported: () => void; co
         onImported();
       }
     } catch (e) {
+      sfx.error();
       setMsg({ kind: "err", text: (e as Error).message });
     } finally {
       setBusy(false);

@@ -11,6 +11,7 @@ const DIST = path.join(ROOT, ".next-desktop");
 const ICON = path.join(__dirname, "icon.png");
 const BG = "#060a12";
 
+process.chdir(ROOT); // data/ and cache/ are resolved from the working folder
 process.env.KARUTA_DESKTOP = "1";
 process.env.NODE_ENV = "production";
 

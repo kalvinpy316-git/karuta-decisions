@@ -14,6 +14,9 @@ import type { CardView, Choice } from "@/lib/collection";
 import type { Bucket } from "@/lib/scoring";
 import { BucketBadge, DecisionButtons, Segmented, Switch, Tag, fmt } from "./ui";
 import { Icon } from "./icons";
+import { CardArt } from "./art";
+import { useCardDetails } from "./CardDetails";
+import { sfx } from "@/lib/sfx";
 
 const col = createColumnHelper<CardView>();
 
@@ -29,6 +32,7 @@ export function CardTable({ cards, onDecide }: { cards: CardView[]; onDecide: (c
   const [visibility, setVisibility] = useState<VisibilityState>({ fights: false, dropQuality: false, effort: false, obtained: false });
   const [showCols, setShowCols] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  const { open: openDetails } = useCardDetails();
 
   const rows = useMemo(
     () =>
@@ -54,15 +58,18 @@ export function CardTable({ cards, onDecide }: { cards: CardView[]; onDecide: (c
         cell: (i) => {
           const c = i.row.original;
           return (
-            <div className="min-w-52">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-medium text-white">{c.character}</span>
-                {c.isNew && <Tag tone="ice">new</Tag>}
-                {c.duplicates > 0 && <Tag>×{c.duplicates + 1}</Tag>}
-                {c.frame && <Tag tone="violet">{c.frame}</Tag>}
-                {c.tag && <Tag tone="violet">#{c.tag}</Tag>}
+            <div className="flex min-w-60 items-center gap-3">
+              <CardArt character={c.character} series={c.series} frame={c.frame} size="xs" />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-medium text-white">{c.character}</span>
+                  {c.isNew && <Tag tone="ice">new</Tag>}
+                  {c.duplicates > 0 && <Tag>×{c.duplicates + 1}</Tag>}
+                  {c.frame && <Tag tone="violet">{c.frame}</Tag>}
+                  {c.tag && <Tag tone="violet">#{c.tag}</Tag>}
+                </div>
+                <div className="mt-0.5 text-xs text-slate-500">{c.series}</div>
               </div>
-              <div className="mt-0.5 text-xs text-slate-500">{c.series}</div>
             </div>
           );
         },
@@ -107,6 +114,7 @@ export function CardTable({ cards, onDecide }: { cards: CardView[]; onDecide: (c
             title="Copy k!view command"
             onClick={async () => {
               await navigator.clipboard.writeText(`k!view ${i.getValue()}`);
+              sfx.copy();
               setCopied(i.getValue());
               setTimeout(() => setCopied(null), 1000);
             }}
@@ -226,7 +234,16 @@ export function CardTable({ cards, onDecide }: { cards: CardView[]; onDecide: (c
           </thead>
           <tbody>
             {shown.map((r) => (
-              <tr key={r.id} className="border-t border-white/[0.04] transition-colors hover:bg-white/[0.025]">
+              <tr
+                key={r.id}
+                onDoubleClick={(e) => {
+                  if ((e.target as HTMLElement).closest("button, input, select, textarea")) return;
+                  openDetails(r.original.code);
+                }}
+                onMouseDown={(e) => e.detail > 1 && e.preventDefault()} // no text selection on double-click
+                title="Double-click for details"
+                className="cursor-default border-t border-white/[0.04] transition-colors hover:bg-white/[0.025]"
+              >
                 {r.getVisibleCells().map((c) => (
                   <td key={c.id} className="px-4 py-2.5 align-middle">
                     {flexRender(c.column.columnDef.cell, c.getContext())}
@@ -245,7 +262,8 @@ export function CardTable({ cards, onDecide }: { cards: CardView[]; onDecide: (c
         </table>
       </div>
       <p className="border-t border-white/[0.06] px-4 py-2.5 text-xs text-slate-500">
-        {shown.length} of {cards.length} cards · click a code to copy its <span className="font-mono">k!view</span> command
+        {shown.length} of {cards.length} cards · double-click a row for details · click a code to copy its{" "}
+        <span className="font-mono">k!view</span> command
       </p>
     </div>
   );

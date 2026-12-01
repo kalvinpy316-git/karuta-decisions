@@ -4,6 +4,8 @@ import Link from "next/link";
 import { inQueue, useCollection } from "@/components/useCollection";
 import { BucketBadge, DecisionButtons, PageHeader, Segmented, Tag, fmt } from "@/components/ui";
 import type { CardView, Choice } from "@/lib/collection";
+import { CardArt } from "@/components/art";
+import { useCardDetails } from "@/components/CardDetails";
 
 type Scope = "queue" | "all";
 
@@ -11,6 +13,7 @@ const SEG_COLOR: Record<Choice, string> = { keep: "bg-keep", use: "bg-use", burn
 
 export default function QueuePage() {
   const { data, error, decide } = useCollection();
+  const { open: openDetails } = useCardDetails();
   const [scope, setScope] = useState<Scope>("queue");
   const [idx, setIdx] = useState(0);
   const [note, setNote] = useState("");
@@ -40,7 +43,9 @@ export default function QueuePage() {
   // Keyboard: K / U / B to decide, ← / → to move. Ignored while typing a note.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === "TEXTAREA" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "TEXTAREA" || tag === "INPUT" || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.querySelector('[data-drawer-open="true"]')) return; // details drawer has the keyboard
       const k = e.key.toLowerCase();
       if (k === "k") choose("keep");
       else if (k === "u") choose("use");
@@ -121,9 +126,10 @@ export default function QueuePage() {
         </div>
       ) : (
         <>
-          <article className="glass spotlight rounded-3xl p-7">
+          <article className="glass spotlight rounded-3xl p-7" onDoubleClick={(e) => !(e.target as HTMLElement).closest("button, textarea") && openDetails(card.code)}>
             <div className="flex items-start justify-between gap-6">
-              <div className="min-w-0">
+              <CardArt character={card.character} series={card.series} frame={card.frame} size="md" className="-my-1" />
+              <div className="min-w-0 flex-1">
                 <div className="mb-2 flex flex-wrap items-center gap-1.5">
                   {card.isNew && <Tag tone="ice">new</Tag>}
                   {card.protected && <Tag tone="violet">protected</Tag>}
@@ -132,6 +138,13 @@ export default function QueuePage() {
                 </div>
                 <h2 className="truncate text-[32px] font-semibold leading-tight tracking-tight text-white">{card.character}</h2>
                 <p className="font-serif text-xl text-slate-400">{card.series}</p>
+                <p className="mt-4 text-sm leading-relaxed text-slate-300">{card.reason}</p>
+                <p className="mt-1 font-mono text-xs text-slate-500">
+                  k!view {card.code} ·{" "}
+                  <button type="button" onClick={() => openDetails(card.code)} className="font-sans text-ice hover:underline">
+                    details
+                  </button>
+                </p>
               </div>
               <div className="shrink-0 text-right">
                 <p className="eyebrow">Score</p>
@@ -157,8 +170,6 @@ export default function QueuePage() {
               ))}
             </dl>
 
-            <p className="mt-5 text-sm leading-relaxed text-slate-300">{card.reason}</p>
-            <p className="mt-1 font-mono text-xs text-slate-500">k!view {card.code}</p>
 
             <textarea
               value={note}
@@ -198,8 +209,10 @@ export default function QueuePage() {
                     key={c.code}
                     type="button"
                     onClick={() => setIdx(idx + 1 + i)}
+                    onDoubleClick={() => openDetails(c.code)}
                     className="glass rounded-2xl p-3 text-left opacity-45 transition-opacity hover:opacity-100"
                   >
+                    <CardArt character={c.character} series={c.series} size="sm" className="mb-2 w-full!" />
                     <p className="truncate text-sm font-medium text-white">{c.character}</p>
                     <p className="truncate text-[11px] text-slate-500">{c.series}</p>
                     <div className="mt-2 flex items-center justify-between">
