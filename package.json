@@ -11,7 +11,8 @@
     "lint": "eslint",
     "desktop": "electron .",
     "desktop:shortcut": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/make-shortcut.ps1",
-    "icon": "node scripts/make-icon.mjs"
+    "icon": "node scripts/make-icon.mjs",
+    "laptop:pack": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/pack-laptop.ps1"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",

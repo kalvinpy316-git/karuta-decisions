@@ -55,15 +55,20 @@ export function ArtProvider({ children }: { children: React.ReactNode }) {
   return <ArtContext.Provider value={value}>{children}</ArtContext.Provider>;
 }
 
-export function useArt(character: string, series: string) {
+const imgUrl = (key: string, info: ArtInfo) => `/api/art/img?key=${encodeURIComponent(key)}&v=${info.updatedAt}`;
+
+/** Art for a character. With a card code, that card's own Karuta image (frame included) wins when you set one. */
+export function useArt(character: string, series: string, code?: string) {
   const { byKey, pending, refresh } = useContext(ArtContext);
   const key = artKey(character, series);
   const info = byKey.get(key);
-  const file = info?.hasFile ? `/api/art/img?key=${encodeURIComponent(key)}&v=${info.updatedAt}` : null;
+  const file = info?.hasFile ? imgUrl(key, info) : null;
+  const cardInfo = code ? byKey.get(`card:${code}`) : undefined;
+  const cardImage = cardInfo?.hasFile ? imgUrl(`card:${code}`, cardInfo) : null;
   // Unsure matches are usually the wrong character, so they're only offered as a suggestion.
-  const src = info && (info.status === "found" || info.status === "manual") ? file : null;
+  const src = cardImage ?? (info && (info.status === "found" || info.status === "manual") ? file : null);
   const suggestion = info?.status === "low" ? file : null;
-  return { key, info, src, suggestion, loading: !info && (pending.has(key) || pending.size > 0), refresh };
+  return { key, info, src, cardImage, suggestion, loading: !info && (pending.has(key) || pending.size > 0), refresh };
 }
 
 export function useArtProgress() {
@@ -78,23 +83,48 @@ const SIZES = {
   lg: "w-56 rounded-2xl text-4xl",
 };
 
+/**
+ * Where the card sits inside a Karuta card image (k!view / drop render), in px of its 274×405 canvas.
+ * The card body (frame edge to frame edge) is 245×365 with transparent padding around it; the art window
+ * inside the frame is 200×277 at (38, 75). Measured from a framed card and its plain art.
+ */
+export const KARUTA = { w: 274, h: 405, card: { x: 15, y: 20, w: 245, h: 365 } } as const;
+/** Positions a Karuta card image so its frame lines up with the tile's edges (padding hangs outside). */
+export const KARUTA_FIT: React.CSSProperties = {
+  position: "absolute",
+  maxWidth: "none",
+  left: `${(-KARUTA.card.x / KARUTA.card.w) * 100}%`,
+  top: `${(-KARUTA.card.y / KARUTA.card.h) * 100}%`,
+  width: `${(KARUTA.w / KARUTA.card.w) * 100}%`,
+  height: `${(KARUTA.h / KARUTA.card.h) * 100}%`,
+};
+/** True when an image has the Karuta canvas shape (any scale), so the fit above applies. */
+export const isKarutaCanvas = (w: number, h: number) => Math.abs(w / h - KARUTA.w / KARUTA.h) < 0.015;
+
 /** Card art, or a placeholder with initials. Portrait 2:3, like a Karuta card. */
 export function CardArt({
   character,
   series,
   frame,
+  code,
   size = "sm",
   className = "",
 }: {
   character: string;
   series: string;
   frame?: string;
+  /** Shows this card's own Karuta image if you set one. */
+  code?: string;
   size?: keyof typeof SIZES;
   className?: string;
 }) {
-  const { info, src, loading } = useArt(character, series);
+  const { info, src, cardImage, loading } = useArt(character, series, code);
+  const real = !!cardImage;
   const [broken, setBroken] = useState(false);
+  // A real Karuta card image is framed so its own frame is the tile's border; other shapes fall back to contain.
+  const [oddSrc, setOddSrc] = useState<string | null>(null);
   const show = src && !broken;
+  const framed = real && !!show && oddSrc !== src;
   const hue = useMemo(() => [...artKey(character, series)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7), [character, series]);
   const initials = character
     .split(/\s+/)
@@ -105,33 +135,67 @@ export function CardArt({
 
   return (
     <div
-      className={`relative aspect-[2/3] shrink-0 overflow-hidden border border-white/10 shadow-[0_6px_20px_-8px_rgba(0,0,0,.8)] ${SIZES[size]} ${
-        frame ? "ring-2 ring-violet-300/60" : ""
+      className={`relative shrink-0 ${SIZES[size]} ${
+        framed
+          ? "overflow-visible drop-shadow-[0_6px_10px_rgba(0,0,0,.55)]"
+          : `aspect-[2/3] overflow-hidden border border-white/10 shadow-[0_6px_20px_-8px_rgba(0,0,0,.8)] ${frame && !real ? "ring-2 ring-violet-300/60" : ""}`
       } ${className}`}
       style={{
-        background: show
-          ? "#0b1222"
-          : `radial-gradient(circle at 30% 20%, hsl(${hue} 70% 55% / .45), transparent 60%), linear-gradient(160deg, hsl(${hue} 45% 22%), hsl(${(hue + 50) % 360} 40% 10%))`,
+        aspectRatio: framed ? `${KARUTA.card.w} / ${KARUTA.card.h}` : undefined,
+        background: framed
+          ? "transparent"
+          : show
+            ? "#0b1222"
+            : `radial-gradient(circle at 30% 20%, hsl(${hue} 70% 55% / .45), transparent 60%), linear-gradient(160deg, hsl(${hue} 45% 22%), hsl(${(hue + 50) % 360} 40% 10%))`,
       }}
     >
       {show ? (
         // eslint-disable-next-line @next/next/no-img-element -- local cached files, no optimisation needed
-        <img src={src} alt={character} loading="lazy" draggable={false} onError={() => setBroken(true)} className="h-full w-full object-cover" />
+        <img
+          src={src}
+          alt={character}
+          loading="lazy"
+          draggable={false}
+          onError={() => setBroken(true)}
+          onLoad={(e) => real && !isKarutaCanvas(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight) && setOddSrc(src)}
+          style={framed ? KARUTA_FIT : undefined}
+          className={framed ? "" : `h-full w-full ${real ? "object-contain" : "object-cover"}`}
+        />
       ) : (
         <div className="grid h-full w-full place-items-center font-semibold tracking-tight text-white/80">{initials || "?"}</div>
       )}
       {loading && !show && <div className="absolute inset-0 animate-pulse bg-white/[0.06]" />}
-      {info?.status === "low" && size !== "xs" && (
+      {info?.status === "low" && !real && size !== "xs" && (
         <span title={`Possible match: ${info.matched ?? ""}. Open the card's details to check it.`} className="absolute right-1 top-1 rounded-full bg-review px-1.5 text-[10px] font-bold text-slate-950">
           ?
         </span>
       )}
-      {frame && size !== "xs" && (
+      {frame && !real && size !== "xs" && (
         <span className="absolute inset-x-1 bottom-1 truncate rounded-md bg-black/60 px-1.5 py-0.5 text-center font-mono text-[9px] uppercase tracking-wider text-violet-200">
           {frame}
         </span>
       )}
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/10 via-transparent to-transparent" />
+      {!framed && <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/10 via-transparent to-transparent" />}
     </div>
   );
+}
+
+/** Image URL for a card (its own Karuta image first, then confirmed character art), or null. For lists. */
+export function useArtUrl() {
+  const { byKey } = useContext(ArtContext);
+  return useCallback(
+    (c: { code: string; character: string; series: string }) => {
+      const own = byKey.get(`card:${c.code}`);
+      if (own?.hasFile) return imgUrl(`card:${c.code}`, own);
+      const key = artKey(c.character, c.series);
+      const info = byKey.get(key);
+      return info?.hasFile && (info.status === "found" || info.status === "manual") ? imgUrl(key, info) : null;
+    },
+    [byKey],
+  );
+}
+
+/** Art status for every key ("character|series" via artKey, or "card:CODE"), for screens that sort or filter by it. */
+export function useArtIndex() {
+  return useContext(ArtContext).byKey;
 }

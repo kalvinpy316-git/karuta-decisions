@@ -7,6 +7,8 @@ export interface ProfileInfo {
   name: string;
   createdAt: number;
   cards: number;
+  /** When the newest ksheet was imported (ms), or null. */
+  lastImportAt: number | null;
 }
 
 interface Ctx {
@@ -81,6 +83,62 @@ export function Avatar({ name, size = 32 }: { name: string; size?: number }) {
       }}
     >
       {initials || "?"}
+    </span>
+  );
+}
+
+/** Karuta lets you generate a ksheet once every 24 hours. */
+export const KSHEET_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+/** Re-renders every `ms` so countdowns stay live. */
+export function useNow(ms = 30_000) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(t);
+  }, [ms]);
+  return now;
+}
+
+/** Time left until the next ksheet can be generated, or 0 when it's ready. */
+export function importCooldownLeft(lastImportAt: number | null, now: number) {
+  if (!lastImportAt) return 0;
+  return Math.max(0, lastImportAt + KSHEET_COOLDOWN_MS - now);
+}
+
+/** 5:07:42 (hours:minutes:seconds). */
+export function fmtLeft(ms: number) {
+  const secs = Math.ceil(ms / 1000);
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = secs % 60;
+  return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+/**
+ * "New ksheet in 5h 12m" with a thin progress bar, or a green "New ksheet ready".
+ * Counted from the last import, since the app can't see when the ksheet was made in Discord.
+ */
+export function ImportTimer({ lastImportAt, compact }: { lastImportAt: number | null; compact?: boolean }) {
+  const now = useNow(1000);
+  const left = importCooldownLeft(lastImportAt, now);
+  const ready = left === 0;
+  const title =
+    ready || !lastImportAt
+      ? "A new ksheet can be generated now (24h since the last import)."
+      : `Next ksheet: ${new Date(lastImportAt + KSHEET_COOLDOWN_MS).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`;
+  const pct = ready ? 100 : 100 - (left / KSHEET_COOLDOWN_MS) * 100;
+  return (
+    <span className="block" title={title}>
+      <span className={`flex items-center gap-1.5 ${compact ? "text-[10.5px]" : "text-xs"} ${ready ? "text-emerald-300" : "text-slate-400"}`}>
+        <span className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${ready ? "animate-pulse bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,.8)]" : "bg-slate-500"}`} />
+        {ready ? "New ksheet ready" : <>New ksheet in <span className="font-mono tabular-nums">{fmtLeft(left)}</span></>}
+      </span>
+      {!ready && (
+        <span className="mt-1 block h-0.5 overflow-hidden rounded-full bg-white/[0.06]">
+          <span className="block h-full rounded-full bg-ice/60" style={{ width: `${pct}%` }} />
+        </span>
+      )}
     </span>
   );
 }

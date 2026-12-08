@@ -1,11 +1,11 @@
 "use client";
-import { useState } from "react";
-import { PageHeader, Switch } from "@/components/ui";
+import { useEffect, useState } from "react";
+import { PageHeader, Segmented, Switch } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { useSettings } from "@/components/useSettings";
-import { Avatar, useProfiles } from "@/components/useProfiles";
+import { Avatar, ImportTimer, useProfiles } from "@/components/useProfiles";
 import { BUILTIN_ALIASES } from "@/lib/search";
-import { DEFAULT_SETTINGS, LIMITS } from "@/lib/settings";
+import { DEFAULT_SETTINGS, LIMITS, PAGE_SIZES } from "@/lib/settings";
 import { sfx, type SfxName } from "@/lib/sfx";
 
 const COLUMNS: [string, string][] = [
@@ -27,6 +27,7 @@ const COLUMNS: [string, string][] = [
 const SOUNDS: [SfxName, string][] = [
   ["keep", "Keep"],
   ["use", "Use"],
+  ["trade", "Trade"],
   ["burn", "Burn"],
   ["clear", "Clear"],
   ["copy", "Copy"],
@@ -35,6 +36,8 @@ const SOUNDS: [SfxName, string][] = [
   ["open", "Open details"],
   ["close", "Close details"],
   ["tick", "Tick"],
+  ["page", "Binder page"],
+  ["slide", "Card out of sleeve"],
 ];
 
 export default function SettingsPage() {
@@ -46,7 +49,7 @@ export default function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
-      <PageHeader eyebrow="Settings · saved automatically" title="Your" accent="settings" subtitle="Profiles, layout, columns, sound and search. Shared by the desktop app and the browser version." />
+      <PageHeader eyebrow="Settings · saved automatically" title="Your" accent="settings" subtitle="Profiles, layout, tables, sound, search and card art. Shared by the desktop app and the browser version." />
 
       <ProfilesSection />
 
@@ -85,7 +88,29 @@ export default function SettingsPage() {
         </button>
       </Section>
 
-      <Section n={3} title="Table columns" subtitle="Which columns the Cards table shows. With a wide page you can turn more on.">
+      <Section n={3} title="Card tables" subtitle="Cards per page and which columns the Cards table shows. Fewer cards per page keeps big collections fast.">
+        <div className="mb-5 flex flex-wrap items-center gap-3 text-sm text-slate-300">
+          Cards per page
+          <Segmented
+            value={String(settings.pageSize)}
+            onChange={(v) => update({ pageSize: Number(v) })}
+            options={(PAGE_SIZES.includes(settings.pageSize) ? PAGE_SIZES : [...PAGE_SIZES, settings.pageSize].sort((a, b) => a - b)).map((n) => ({ value: String(n), label: n }))}
+          />
+          <label className="flex items-center gap-2 text-xs text-slate-400">
+            or
+            <input
+              type="number"
+              min={LIMITS.pageSize.min}
+              max={LIMITS.pageSize.max}
+              defaultValue={settings.pageSize}
+              key={settings.pageSize}
+              onBlur={(e) => update({ pageSize: Number(e.target.value) })}
+              onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+              className="h-8 w-20 rounded-full border border-white/[0.08] bg-black/25 px-3 text-sm text-white focus:border-ice/50 focus:outline-none"
+            />
+          </label>
+        </div>
+        <p className="eyebrow mb-2.5">Columns</p>
         <div className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-3">
           {COLUMNS.map(([id, label]) => (
             <label key={id} className="flex cursor-pointer items-center gap-2.5 text-sm text-slate-300">
@@ -166,6 +191,156 @@ export default function SettingsPage() {
           </div>
         </details>
       </Section>
+
+      <ArtSection />
+
+      <AppSection />
+    </div>
+  );
+}
+
+/** Second art source: Fandom wikis, for game characters AniList doesn't have. */
+function ArtSection() {
+  const { settings, update } = useSettings();
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const entries = Object.entries(settings.wikis).sort();
+
+  async function retry() {
+    setBusy(true);
+    const res = await fetch("/api/art", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "fandomRetry" }) });
+    const out = await res.json();
+    setBusy(false);
+    if (!res.ok) {
+      sfx.error();
+      return setMsg(out.error ?? "Could not start.");
+    }
+    sfx.success();
+    setMsg(out.queued ? `Looking up ${out.queued} character${out.queued === 1 ? "" : "s"} on the series' wikis. Progress shows in the sidebar.` : "Nothing to look up: every card has art, or you set it yourself.");
+  }
+
+  return (
+    <Section
+      n={6}
+      title="Card art"
+      subtitle="Art comes from AniList first. Characters AniList doesn't have (Nikke, Epic Seven, Pokémon…) come from the series' own wiki: a built-in list of checked wikis (Fandom, JoJo Wiki, IOP Wiki…), or one you set."
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" disabled={busy} onClick={retry} className="btn-flame inline-flex h-9 items-center gap-2 rounded-full px-4 text-sm font-semibold text-white disabled:opacity-50">
+          <Icon name="image" size={15} /> Find missing art on wikis
+        </button>
+        <span className="text-xs text-slate-500">Retries cards with no art or a yellow “?” suggestion. Art you picked yourself is never replaced.</span>
+      </div>
+      {msg && <p className="mt-3 text-sm text-slate-300">{msg}</p>}
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <Switch checked={settings.artReview} onChange={(v) => update({ artReview: v })} label="Show the Art review tab (Cards → Art review)" />
+        <span className="text-xs text-slate-500">A worklist of cards without their own Karuta image, to drop the real card art on.</span>
+      </div>
+
+      <ArtCoverage />
+      <p className="mt-2 text-[11px] text-slate-500">
+        For the exact Karuta art: run <span className="font-mono text-slate-300">k!lu name</span> or <span className="font-mono text-slate-300">k!view code</span> in Discord, copy the image (or its link), then open the card here → Change art → Ctrl+V.
+      </p>
+
+      <p className="eyebrow mb-2 mt-6">Wikis you set per series</p>
+      {entries.length === 0 ? (
+        <p className="text-xs text-slate-500">
+          None yet. The app guesses the wiki from the series name. To set one, open a card → Change art → Fandom wiki, type the wiki and pick an image.
+        </p>
+      ) : (
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {entries.map(([series, wiki]) => (
+            <li key={series} className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-black/20 px-3 py-2 text-sm">
+              <span className="min-w-0 truncate">
+                <span className="text-slate-300">{series}</span> <span className="text-slate-500">→</span> <span className="font-mono text-ice">{wiki}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => update({ wikis: Object.fromEntries(entries.filter(([s]) => s !== series)) })}
+                className="shrink-0 text-xs text-slate-500 hover:text-burn"
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+interface Coverage {
+  series: string;
+  characters: number;
+  missing: number;
+  unsure: number;
+  wiki: string | null;
+  wikiFrom: "yours" | "built-in" | "guess";
+}
+
+/** Series with missing or unsure art, worst first, each with a retry on its wiki. */
+function ArtCoverage() {
+  const [rows, setRows] = useState<Coverage[] | null>(null);
+  const [all, setAll] = useState(false);
+  const [queued, setQueued] = useState<Record<string, number>>({});
+  const load = () =>
+    fetch("/api/art", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "coverage" }) })
+      .then((r) => r.json())
+      .then((b) => setRows(b.series ?? []))
+      .catch(() => setRows([]));
+  useEffect(() => {
+    void load();
+  }, []);
+
+  async function retry(series: string) {
+    const res = await fetch("/api/art", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "fandomRetry", series }) });
+    const out = await res.json();
+    sfx.tick();
+    setQueued((q) => ({ ...q, [series]: out.queued ?? 0 }));
+  }
+
+  if (!rows) return <p className="mt-6 text-xs text-slate-500">Checking art coverage…</p>;
+  if (!rows.length) return <p className="mt-6 text-xs text-emerald-300">Every series has art.</p>;
+  const shown = all ? rows : rows.slice(0, 12);
+  const label = (w: string) => (w.includes(".") ? w : `${w}.fandom.com`);
+  return (
+    <div className="mt-6">
+      <div className="mb-2 flex items-center justify-between">
+        <p className="eyebrow">Series missing art · {rows.length}</p>
+        <button type="button" onClick={() => void load()} className="text-xs text-slate-400 hover:text-white">
+          Refresh
+        </button>
+      </div>
+      <ul className="divide-y divide-white/[0.05] overflow-hidden rounded-xl border border-white/[0.06] bg-black/20 text-sm">
+        {shown.map((r) => (
+          <li key={r.series} className="flex items-center gap-3 px-3 py-2">
+            <span className="min-w-0 flex-1 truncate text-slate-200" title={r.series}>
+              {r.series}
+            </span>
+            <span className="w-28 shrink-0 text-right font-mono text-[11px] text-slate-400" title="No art · unsure ? · characters">
+              <span className="text-burn">{r.missing}</span> · <span className="text-amber-300">{r.unsure}?</span> / {r.characters}
+            </span>
+            <span className="hidden w-64 shrink-0 truncate font-mono text-[11px] sm:block" title={r.wikiFrom === "guess" ? "No wiki known: the app guesses from the series name" : `${r.wikiFrom} wiki`}>
+              {r.wiki ? <span className={r.wikiFrom === "yours" ? "text-ice" : "text-slate-300"}>{label(r.wiki)}</span> : <span className="text-slate-600">guessed from name</span>}
+            </span>
+            {queued[r.series] !== undefined ? (
+              <span className="w-16 shrink-0 text-right text-[11px] text-slate-500">{queued[r.series] ? `${queued[r.series]} queued` : "nothing new"}</span>
+            ) : (
+              <button type="button" onClick={() => retry(r.series)} className="w-16 shrink-0 text-right text-xs text-ice hover:underline">
+                Retry
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {rows.length > 12 && (
+        <button type="button" onClick={() => setAll(!all)} className="mt-2 text-xs text-slate-400 hover:text-white">
+          {all ? "Show fewer" : `Show all ${rows.length}`}
+        </button>
+      )}
+      <p className="mt-2 text-[11px] text-slate-500">
+        To use a different wiki for a series, open one of its cards → Change art → Wiki, type the wiki and pick an image.
+      </p>
     </div>
   );
 }
@@ -213,6 +388,7 @@ function ProfilesSection() {
                       {p.name} {isActive && <span className="ml-1 rounded-full bg-ice/15 px-1.5 py-px font-mono text-[10px] uppercase text-ice">active</span>}
                     </p>
                     <p className="text-xs text-slate-500">{p.cards ? `${p.cards} cards` : "No ksheet yet"}</p>
+                    <div className="mt-1"><ImportTimer lastImportAt={p.lastImportAt} compact /></div>
                   </>
                 )}
               </div>
@@ -335,5 +511,62 @@ function Slider({
         className="mt-2 w-full accent-[#9ccbff]"
       />
     </label>
+  );
+}
+
+/** Restart the desktop app, e.g. after an update. A changed app rebuilds on the way up (about a minute). */
+function AppSection() {
+  const [desktop, setDesktop] = useState<boolean | null>(null);
+  const [state, setState] = useState<"idle" | "asking" | "restarting" | "error">("idle");
+  const [msg, setMsg] = useState("");
+  useEffect(() => {
+    fetch("/api/app", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((b) => setDesktop(Boolean(b.desktop)))
+      .catch(() => setDesktop(false));
+  }, []);
+
+  async function restart() {
+    if (!desktop) {
+      sfx.tick();
+      window.location.reload();
+      return;
+    }
+    setState("restarting");
+    const res = await fetch("/api/app", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "restart" }) }).catch(() => null);
+    if (!res || !res.ok) {
+      sfx.error();
+      setState("error");
+      setMsg(res ? ((await res.json()).error ?? "Restart failed.") : "Restart failed.");
+    }
+  }
+
+  return (
+    <Section n={7} title="App" subtitle="Restart picks up changes to the app. If the code changed, it rebuilds first, which takes about a minute.">
+      <div className="flex flex-wrap items-center gap-3">
+        {state === "asking" ? (
+          <>
+            <span className="text-sm text-slate-300">Restart now? Your decisions are already saved.</span>
+            <button type="button" onClick={restart} className="btn-flame rounded-full px-4 py-1.5 text-sm font-semibold text-white">
+              Restart
+            </button>
+            <button type="button" onClick={() => setState("idle")} className="text-sm text-slate-400 hover:text-white">
+              Cancel
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            disabled={state === "restarting" || desktop === null}
+            onClick={() => (desktop ? setState("asking") : restart())}
+            className="btn-glass inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-sm text-slate-200 disabled:opacity-50"
+          >
+            {state === "restarting" ? "Restarting…" : desktop === false ? "Reload page" : "Restart app"}
+          </button>
+        )}
+        {desktop === false && <span className="text-xs text-slate-500">This is the browser version, so this reloads the tab. Restart the dev server to pick up config changes.</span>}
+        {state === "error" && <span className="text-xs text-burn">{msg}</span>}
+      </div>
+    </Section>
   );
 }

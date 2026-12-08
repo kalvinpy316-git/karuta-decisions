@@ -1,12 +1,16 @@
 "use client";
 import Link from "next/link";
-import { CardTable } from "@/components/CardTable";
+import { useState } from "react";
+import { CardTable, type BucketFilter, type DecisionFilter } from "@/components/CardTable";
 import { ImportDrop } from "@/components/ImportDrop";
 import { inQueue, useCollection } from "@/components/useCollection";
 import { PageHeader, Stat } from "@/components/ui";
 
 export default function CardsPage() {
   const { data, error, reload, decide } = useCollection();
+  // Which stat tile was clicked last; the table shows those cards.
+  const [pick, setPick] = useState<{ id: string; at: number; bucket?: BucketFilter; decision?: DecisionFilter; newOnly?: boolean } | null>(null);
+  const show = (id: string, f: Omit<NonNullable<typeof pick>, "id" | "at">) => setPick({ id, at: Date.now(), ...f });
 
   if (error) return <p className="text-burn">Could not load: {error}</p>;
   if (!data) return <p className="text-slate-500">Loading…</p>;
@@ -44,12 +48,12 @@ export default function CardsPage() {
       />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Stat label="Cards" value={c.length} />
-        <Stat label="Keep" value={count((x) => x.bucket === "keep")} tone="keep" />
-        <Stat label="Review" value={count((x) => x.bucket === "review")} tone="review" />
-        <Stat label="Burn?" value={count((x) => x.bucket === "burn")} tone="burn" />
-        <Stat label="New" value={count((x) => x.isNew)} tone="ice" />
-        <Stat label="Undecided" value={count((x) => !x.decision)} />
+        <Stat label="Cards" value={c.length} onClick={() => show("all", {})} active={pick?.id === "all"} hint="Show all cards" />
+        <Stat label="Keep" value={count((x) => x.bucket === "keep")} tone="keep" onClick={() => show("keep", { bucket: "keep" })} active={pick?.id === "keep"} hint="Show Keep cards" />
+        <Stat label="Review" value={count((x) => x.bucket === "review")} tone="review" onClick={() => show("review", { bucket: "review" })} active={pick?.id === "review"} hint="Show Review cards" />
+        <Stat label="Burn?" value={count((x) => x.bucket === "burn")} tone="burn" onClick={() => show("burn", { bucket: "burn" })} active={pick?.id === "burn"} hint="Show Burn? cards" />
+        <Stat label="New" value={count((x) => x.isNew)} tone="ice" onClick={() => show("new", { newOnly: true })} active={pick?.id === "new"} hint="Show new cards" />
+        <Stat label="Undecided" value={count((x) => !x.decision)} onClick={() => show("undecided", { decision: "undecided" })} active={pick?.id === "undecided"} hint="Show undecided cards" />
       </div>
 
       {queue > 0 && (
@@ -64,7 +68,7 @@ export default function CardsPage() {
         </Link>
       )}
 
-      <CardTable cards={c} onDecide={(code, choice) => decide(code, choice)} />
+      <CardTable cards={c} onDecide={(code, choice) => decide(code, choice)} preset={pick ?? undefined} />
     </div>
   );
 }

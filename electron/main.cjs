@@ -1,6 +1,6 @@
 // Karuta Decisions desktop app: runs the Next.js app inside Electron.
 // On start it rebuilds the app if any source file (including src/rules.ts) changed since the last build.
-const { app, BrowserWindow, Menu, dialog, shell } = require("electron");
+const { app, BrowserWindow, Menu, Notification, Tray, dialog, screen, shell } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -20,11 +20,18 @@ if (process.platform === "win32") app.setAppUserModelId("Karuta Decisions");
 if (!app.requestSingleInstanceLock()) app.quit();
 
 let mainWindow = null;
-app.on("second-instance", () => {
+let tray = null;
+let quitting = false;
+let serverPort = 0;
+
+function showWindow() {
   if (!mainWindow) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
   mainWindow.focus();
-});
+}
+app.on("second-instance", showWindow);
+app.on("before-quit", () => (quitting = true));
 
 /** Newest modification time among the files that go into the build. */
 function newestSourceTime() {
@@ -67,6 +74,15 @@ function build(onLine) {
   });
 }
 
+// The Next.js server runs in this process, so its /api/app route can call this to relaunch the app.
+globalThis.__karutaDesktop = {
+  restart: () => {
+    quitting = true;
+    app.relaunch();
+    app.exit(0);
+  },
+};
+
 async function startServer() {
   const next = require(require.resolve("next", { paths: [ROOT] }));
   const nx = next({ dev: false, dir: ROOT });
@@ -102,11 +118,14 @@ function splash() {
 }
 
 function createWindow(port) {
+  // Fit the window to the screen it opens on (a little smaller than the work area, at most 1440×920).
+  const area = screen.getPrimaryDisplay().workAreaSize;
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 920,
-    minWidth: 1024,
-    minHeight: 640,
+    width: Math.max(900, Math.min(1440, area.width - 80)),
+    height: Math.max(600, Math.min(920, area.height - 60)),
+    center: true,
+    minWidth: 860,
+    minHeight: 560,
     show: false,
     title: "Karuta Decisions",
     icon: ICON,
@@ -134,8 +153,101 @@ function createWindow(port) {
   });
 
   mainWindow.once("ready-to-show", () => mainWindow.show());
+  // Closing the window keeps the app in the tray so it can say when a new ksheet is ready.
+  mainWindow.on("close", (e) => {
+    if (quitting) return;
+    e.preventDefault();
+    mainWindow.hide();
+    if (!settingsStore().trayHintShown) {
+      notify("Karuta Decisions is still running", "It stays in the tray to tell you when a new ksheet is ready. Right-click the tray icon to quit.");
+      settingsStore({ trayHintShown: true });
+    }
+  });
   mainWindow.on("closed", () => (mainWindow = null));
   mainWindow.loadURL(origin);
+}
+
+/* ---------- Tray and "new ksheet ready" notifications ---------- */
+
+const COOLDOWN_MS = 24 * 60 * 60 * 1000;
+const STORE = () => path.join(app.getPath("userData"), "notifications.json");
+
+/** Small JSON file in the app's user-data folder: which imports were already announced. */
+function settingsStore(patch) {
+  let s = {};
+  try {
+    s = JSON.parse(fs.readFileSync(STORE(), "utf8"));
+  } catch {}
+  if (patch) {
+    s = { ...s, ...patch };
+    try {
+      fs.writeFileSync(STORE(), JSON.stringify(s));
+    } catch {}
+  }
+  return s;
+}
+
+function notify(title, body, onClick) {
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title, body, icon: ICON });
+  n.on("click", () => {
+    showWindow();
+    if (onClick) onClick();
+  });
+  n.show();
+}
+
+function getJson(urlPath) {
+  return new Promise((resolve, reject) => {
+    http
+      .get({ host: "127.0.0.1", port: serverPort, path: urlPath }, (res) => {
+        let body = "";
+        res.on("data", (d) => (body += d));
+        res.on("end", () => {
+          try {
+            resolve(JSON.parse(body));
+          } catch (e) {
+            reject(e);
+          }
+        });
+      })
+      .on("error", reject);
+  });
+}
+
+/** Once a minute: any profile whose last import is 24h old gets one notification per import. */
+async function checkCooldowns() {
+  try {
+    const { profiles } = await getJson("/api/profiles");
+    const announced = settingsStore().announced || {};
+    let changed = false;
+    const ready = [];
+    for (const p of profiles) {
+      if (!p.lastImportAt) continue;
+      const isReady = Date.now() >= p.lastImportAt + COOLDOWN_MS;
+      if (isReady) ready.push(p.name);
+      if (isReady && announced[p.id] !== p.lastImportAt) {
+        announced[p.id] = p.lastImportAt;
+        changed = true;
+        notify(`New ksheet ready: ${p.name}`, "24 hours have passed since the last import. Run ksheet in Discord, then drop the CSV on the Cards page.");
+      }
+    }
+    if (changed) settingsStore({ announced });
+    if (tray) tray.setToolTip(ready.length ? `Karuta Decisions · ksheet ready: ${ready.join(", ")}` : "Karuta Decisions");
+  } catch {}
+}
+
+function createTray() {
+  tray = new Tray(ICON);
+  tray.setToolTip("Karuta Decisions");
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: "Open Karuta Decisions", click: showWindow },
+      { type: "separator" },
+      { label: "Quit", click: () => app.quit() },
+    ]),
+  );
+  tray.on("click", showWindow);
 }
 
 app.whenReady().then(async () => {
@@ -151,11 +263,16 @@ app.whenReady().then(async () => {
         if (!s.isDestroyed()) s.close();
       }
     }
-    createWindow(await startServer());
+    serverPort = await startServer();
+    createWindow(serverPort);
+    createTray();
+    setTimeout(checkCooldowns, 5000);
+    setInterval(checkCooldowns, 60 * 1000);
   } catch (err) {
     dialog.showErrorBox("Karuta Decisions could not start", String(err && err.message ? err.message : err));
     app.quit();
   }
 });
 
-app.on("window-all-closed", () => app.quit());
+// The app lives on in the tray after the window closes; quit from the tray menu.
+app.on("window-all-closed", () => {});

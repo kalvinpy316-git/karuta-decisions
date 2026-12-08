@@ -27,10 +27,10 @@ export const snapshotCards = sqliteTable(
   (t) => [primaryKey({ columns: [t.snapshotId, t.code] })],
 );
 
-/** Kalvin's Keep / Use / Burn choice per card. */
+/** Kalvin's Keep / Use / Trade / Burn choice per card. */
 export const decisions = sqliteTable("decisions", {
   code: text("code").primaryKey(),
-  choice: text("choice", { enum: ["keep", "use", "burn"] }).notNull(),
+  choice: text("choice", { enum: ["keep", "use", "trade", "burn"] }).notNull(),
   decidedAt: integer("decided_at").notNull(),
   note: text("note").notNull().default(""),
   /** Which rules version (rules.name) scored the card when the choice was made. */
@@ -54,11 +54,20 @@ export const CREATE_SQL = [
   `CREATE TABLE IF NOT EXISTS decisions (code TEXT PRIMARY KEY, choice TEXT NOT NULL, decided_at INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '', rules_version TEXT NOT NULL, bucket_at_decision TEXT NOT NULL, score_at_decision INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS rules (name TEXT PRIMARY KEY, json TEXT NOT NULL, first_used_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS favorites (kind TEXT NOT NULL, key TEXT NOT NULL, label TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (kind, key))`,
+  `CREATE TABLE IF NOT EXISTS departures (code TEXT PRIMARY KEY, reason TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL, file TEXT NOT NULL, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS art (key TEXT PRIMARY KEY, character TEXT NOT NULL, series TEXT NOT NULL, status TEXT NOT NULL, file TEXT, source TEXT, anilist_id INTEGER, matched TEXT, confidence REAL, updated_at INTEGER NOT NULL)`,
 ];
+
+/** Why a card left the collection, written by you on the What changed page. */
+export const departures = sqliteTable("departures", {
+  code: text("code").primaryKey(),
+  reason: text("reason", { enum: ["traded", "burned", "gifted", "unknown"] }).notNull(),
+  note: text("note").notNull().default(""),
+  updatedAt: integer("updated_at").notNull(),
+});
 
 /** Favorites: kind "card" (key = card code) or "series" (key = normalized series name). */
 export const favorites = sqliteTable(

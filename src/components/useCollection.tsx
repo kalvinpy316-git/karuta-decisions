@@ -8,6 +8,8 @@ interface Ctx {
   error: string | null;
   reload: () => Promise<void>;
   decide: (code: string, choice: Choice | null, note?: string) => Promise<void>;
+  /** Same choice (or clear) on many cards; notes are kept. */
+  decideMany: (codes: string[], choice: Choice | null) => Promise<void>;
   favorite: (kind: "card" | "series", key: string, on: boolean) => Promise<void>;
 }
 
@@ -65,6 +67,33 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
     [reload],
   );
 
+  const decideMany = useCallback(
+    async (codes: string[], choice: Choice | null) => {
+      if (!codes.length) return;
+      const set = new Set(codes);
+      sfx[choice ?? "clear"]();
+      setData((d) =>
+        d && {
+          ...d,
+          cards: d.cards.map((c) =>
+            !set.has(c.code) ? c : { ...c, decision: choice ? { choice, note: c.decision?.note ?? "", decidedAt: Date.now() } : null },
+          ),
+        },
+      );
+      const res = await fetch("/api/decisions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ codes, choice }),
+      });
+      if (!res.ok) {
+        sfx.error();
+        setError((await res.json()).error ?? "Could not save the decisions.");
+        reload();
+      }
+    },
+    [reload],
+  );
+
   /** Star a card or a whole series. Reloads afterwards because favorites change protection and buckets. */
   const favorite = useCallback(
     async (kind: "card" | "series", key: string, on: boolean) => {
@@ -85,7 +114,7 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
     [reload],
   );
 
-  return <CollectionContext.Provider value={{ data, error, reload, decide, favorite }}>{children}</CollectionContext.Provider>;
+  return <CollectionContext.Provider value={{ data, error, reload, decide, decideMany, favorite }}>{children}</CollectionContext.Provider>;
 }
 
 export function useCollection(): Ctx {

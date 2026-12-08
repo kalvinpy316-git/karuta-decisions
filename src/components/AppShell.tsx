@@ -1,19 +1,49 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { inQueue, useCollection } from "./useCollection";
-import { Icon } from "./icons";
+import { Icon, type IconName } from "./icons";
 import { useArtProgress } from "./art";
 import { sfx } from "@/lib/sfx";
 import { useSettings } from "./useSettings";
-import { Avatar, useProfiles } from "./useProfiles";
+import { Avatar, ImportTimer, importCooldownLeft, useNow, useProfiles } from "./useProfiles";
+import { isInjured, isWorker } from "@/lib/workers";
+import { useTags } from "./useTags";
+
+/** Pages that live under one sidebar item, shown as tabs at the top of the page. */
+export const SECTIONS: Record<string, { href: string; label: string; icon: IconName }[]> = {
+  "/": [
+    { href: "/", label: "Table", icon: "cards" },
+    { href: "/binder", label: "Binder", icon: "binder" },
+    { href: "/series", label: "Series", icon: "album" },
+    { href: "/queue", label: "Decisions", icon: "queue" },
+    { href: "/art", label: "Art review", icon: "image" },
+  ],
+  "/workers": [
+    { href: "/workers", label: "Potential", icon: "worker" },
+    { href: "/workers/injured", label: "Injured", icon: "bandage" },
+  ],
+  "/tools": [
+    { href: "/tools", label: "Shop", icon: "shop" },
+    { href: "/tools/convert", label: "Converters", icon: "swap" },
+  ],
+  "/stats": [
+    { href: "/stats", label: "Overview", icon: "stats" },
+    { href: "/changes", label: "What changed", icon: "changes" },
+  ],
+};
+/** The sidebar item a page belongs to. */
+const sectionOf = (path: string) => Object.keys(SECTIONS).find((k) => SECTIONS[k].some((t) => t.href === path)) ?? path;
 
 const NAV = [
   { href: "/", label: "Cards", icon: "cards" as const },
-  { href: "/queue", label: "Decision queue", icon: "queue" as const },
   { href: "/favorites", label: "Favorites", icon: "star" as const },
   { href: "/protected", label: "Protected", icon: "shield" as const },
+  { href: "/workers", label: "Workers", icon: "worker" as const },
+  { href: "/tags", label: "Tags", icon: "tag" as const },
+  { href: "/tools", label: "Tools", icon: "tools" as const },
+  { href: "/stats", label: "Stats", icon: "stats" as const },
   { href: "/export", label: "Export", icon: "export" as const },
   { href: "/settings", label: "Settings", icon: "gear" as const },
 ];
@@ -23,8 +53,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const { data } = useCollection();
   const { settings, update } = useSettings();
-  const open = settings.railOpen;
-  const toggle = () => update({ railOpen: !open });
+  const pinned = settings.railOpen;
+  const toggle = () => {
+    setPeek(false);
+    update({ railOpen: !pinned });
+  };
+  // Hovering the collapsed rail slides the labels out over the page (a short delay so passing the mouse by does nothing).
+  const [peek, setPeek] = useState(false);
+  const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const startPeek = () => {
+    if (pinned) return;
+    if (peekTimer.current) clearTimeout(peekTimer.current);
+    peekTimer.current = setTimeout(() => setPeek(true), 140);
+  };
+  const endPeek = () => {
+    if (peekTimer.current) clearTimeout(peekTimer.current);
+    peekTimer.current = setTimeout(() => setPeek(false), 80);
+  };
+  useEffect(() => () => void (peekTimer.current && clearTimeout(peekTimer.current)), []);
+  const open = pinned || peek;
+  const peeking = peek && !pinned;
 
   // Stop a CSV dropped outside the import box from replacing the page.
   useEffect(() => {
@@ -37,21 +85,56 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  // Every button, link and switch pops when pressed. Restarting the class replays the animation.
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      const el = (e.target as HTMLElement)?.closest<HTMLElement>("button:not(:disabled), a[href], [role=switch], label.btn-glass");
+      if (!el || el.dataset.noPop !== undefined) return;
+      el.classList.remove("pop");
+      void el.offsetWidth;
+      el.classList.add("pop");
+    };
+    const onEnd = (e: AnimationEvent) => {
+      if (e.animationName === "press-pop" || e.animationName === "nav-pop") (e.target as HTMLElement).classList.remove("pop");
+    };
+    window.addEventListener("pointerdown", onDown);
+    window.addEventListener("animationend", onEnd);
+    return () => {
+      window.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("animationend", onEnd);
+    };
+  }, []);
+
   const art = useArtProgress();
   const { active: profile } = useProfiles();
+  const now = useNow();
   const queueCount = data?.cards.filter(inQueue).length ?? 0;
+  const { store: tagStore } = useTags();
   const counts: Record<string, number> = {
+    "/tags": tagStore.tags.length,
     "/favorites": data?.cards.filter((c) => c.favorite || c.favoriteSeries).length ?? 0,
     "/protected": data?.cards.filter((c) => c.protected).length ?? 0,
+    "/workers": data?.cards.filter((c) => isWorker(c.workerEffort)).length ?? 0,
   };
-  const current = NAV.find((n) => n.href === path);
+  const injured = data?.cards.filter((c) => isWorker(c.workerEffort) && isInjured(c, now)).length ?? 0;
+  const section = sectionOf(path);
+  const current = NAV.find((n) => n.href === section);
+  const sub = SECTIONS[section]?.find((t) => t.href === path);
+  const activeIndex = NAV.findIndex((n) => n.href === section);
 
   return (
     <div className="flex min-h-screen">
+      {/* The rail keeps its pinned width in the layout; while peeking it widens over the page instead of pushing it. */}
+      <div className={`sticky top-0 z-30 h-screen shrink-0 transition-[width] duration-200 ${pinned ? "w-52" : "w-[68px]"}`}>
       <aside
-        className={`glass sticky top-0 z-20 flex h-screen shrink-0 flex-col rounded-none border-y-0 border-l-0 transition-[width] duration-200 ${
+        onMouseEnter={startPeek}
+        onMouseLeave={endPeek}
+        onFocus={startPeek}
+        onBlur={endPeek}
+        className={`glass absolute inset-y-0 left-0 flex h-screen flex-col overflow-hidden rounded-none border-y-0 border-l-0 transition-[width,box-shadow] duration-200 ${
           open ? "w-52" : "w-[68px]"
-        }`}
+        } ${peeking ? "rail-peek shadow-[12px_0_40px_rgba(0,0,0,0.55)]" : ""}`}
       >
         <div className="drag flex h-14 items-center gap-2.5 px-[18px]">
           <Logo />
@@ -62,27 +145,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
         </div>
 
-        <nav className="mt-2 flex flex-1 flex-col gap-1 px-3">
+        <nav className="relative mt-2 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden px-3">
+          {/* One active bar that slides between items (items are 40px tall with 4px gaps). */}
+          <span
+            className="nav-indicator absolute left-0 h-5 w-[3px] rounded-r bg-ice shadow-[0_0_10px_var(--color-ice)]"
+            style={{ top: activeIndex * 44 + 10, opacity: activeIndex < 0 ? 0 : 1 }}
+          />
           {NAV.map((n) => {
-            const active = path === n.href;
-            const badge = n.icon === "queue" && queueCount > 0 ? queueCount : null;
+            const active = section === n.href;
+            const badge = n.href === "/" && queueCount > 0 ? queueCount : null;
             return (
               <Link
                 key={n.href}
                 href={n.href}
                 onClick={() => !active && sfx.tick()}
-                title={open ? undefined : n.label}
-                className={`group relative flex h-10 items-center gap-3 rounded-xl px-[11px] text-sm transition-colors ${
-                  active ? "bg-white/[0.07] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-100"
+                aria-label={n.label}
+                className={`nav-item group relative flex h-10 items-center gap-3 rounded-xl px-[11px] text-sm transition-colors duration-200 ${
+                  active ? "bg-white/[0.07] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "text-slate-400 hover:bg-white/[0.05] hover:text-slate-100"
                 }`}
               >
-                {active && <span className="absolute -left-3 h-5 w-[3px] rounded-r bg-ice" />}
-                <Icon name={n.icon} className={active ? "text-ice" : ""} />
-                {open && <span className="whitespace-nowrap">{n.label}</span>}
+                <span className="nav-icon inline-grid">
+                  <Icon name={n.icon} className={`transition-colors ${active ? "text-ice" : ""}`} />
+                </span>
+                {open && <span className="nav-label whitespace-nowrap">{n.label}</span>}
                 {open && counts[n.href] !== undefined && <span className="ml-auto font-mono text-[10px] text-slate-500">{counts[n.href]}</span>}
                 {badge !== null && (
                   <span
-                    className={`rounded-full bg-flame px-1.5 text-[10px] font-semibold leading-4 text-white ${
+                    key={badge}
+                    className={`badge-bump rounded-full bg-flame px-1.5 text-[10px] font-semibold leading-4 text-white ${
                       open ? "ml-auto" : "absolute right-1 top-1"
                     }`}
                   >
@@ -102,11 +192,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               title={`Profile: ${profile.name} (switch in Settings)`}
               className={`flex items-center gap-2.5 rounded-xl py-1.5 hover:bg-white/[0.04] ${open ? "px-2" : "justify-center"}`}
             >
-              <Avatar name={profile.name} size={30} />
+              <span className="relative shrink-0">
+                <Avatar name={profile.name} size={30} />
+                {!open && importCooldownLeft(profile.lastImportAt, now) === 0 && (
+                  <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#060a12]" title="New ksheet ready" />
+                )}
+              </span>
               {open && (
-                <span className="min-w-0">
+                <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium text-white">{profile.name}</span>
-                  <span className="block text-[10.5px] text-slate-500">Switch profile</span>
+                  <ImportTimer lastImportAt={profile.lastImportAt} compact />
                 </span>
               )}
             </Link>
@@ -131,14 +226,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               sfx.tick();
               toggle();
             }}
-            title={open ? "Collapse menu" : "Expand menu"}
+            title={pinned ? "Collapse menu" : "Keep the menu open"}
             className="flex h-9 w-full items-center gap-3 rounded-xl px-[11px] text-slate-500 hover:bg-white/[0.04] hover:text-slate-200"
           >
-            <Icon name="chevron" className={`transition-transform ${open ? "rotate-180" : ""}`} />
-            {open && <span className="text-xs">Collapse</span>}
+            <Icon name="chevron" className={`transition-transform ${pinned ? "rotate-180" : ""}`} />
+            {open && <span className="whitespace-nowrap text-xs">{pinned ? "Collapse" : "Keep open"}</span>}
           </button>
         </div>
       </aside>
+      </div>
 
       <div className="min-w-0 flex-1">
         {/* Drag strip: room on the right for the desktop window's buttons. */}
@@ -146,10 +242,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <span className="eyebrow">
             Karuta / {profile ? `${profile.name} / ` : ""}
             {current?.label ?? ""}
+            {sub && sub.href !== current?.href ? ` / ${sub.label}` : ""}
           </span>
           {data?.snapshot && <span className="eyebrow">{data.cards.length} cards</span>}
         </div>
         <main className="mx-auto px-8 pb-12 pt-2" style={{ maxWidth: settings.fullWidth ? "none" : settings.contentWidth }}>
+          {SECTIONS[section] && (
+            <SectionTabs
+              tabs={SECTIONS[section].filter((t) => t.href !== "/art" || settings.artReview)}
+              path={path}
+              badges={{ "/queue": { n: queueCount, tone: "bg-flame" }, "/workers/injured": { n: injured, tone: "bg-burn/80" } }}
+            />
+          )}
           {children}
         </main>
       </div>
@@ -192,5 +296,29 @@ function Logo() {
       <rect x="7" y="7" width="15" height="21" rx="3.5" fill="url(#lg)" />
       <path d="M11.5 12.5v10M11.5 17.5l5-5M13.3 15.7l3.7 6.8" stroke="#060a12" strokeWidth="2" strokeLinecap="round" fill="none" />
     </svg>
+  );
+}
+
+/** Tabs for pages grouped under one sidebar item (Cards: Table · Binder · Series · Decisions). */
+function SectionTabs({ tabs, path, badges }: { tabs: { href: string; label: string; icon: IconName }[]; path: string; badges: Record<string, { n: number; tone: string }> }) {
+  return (
+    <nav className="mb-4 flex flex-wrap gap-1 border-b border-white/[0.06] pb-2" aria-label="Section">
+      {tabs.map((t) => {
+        const on = t.href === path;
+        return (
+          <Link
+            key={t.href}
+            href={t.href}
+            onClick={() => !on && sfx.tick()}
+            className={`relative inline-flex h-9 items-center gap-2 rounded-xl px-3 text-sm transition-colors ${on ? "bg-white/[0.07] text-white" : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-100"}`}
+          >
+            <Icon name={t.icon} size={16} className={on ? "text-ice" : ""} />
+            {t.label}
+            {badges[t.href]?.n > 0 && <span className={`rounded-full px-1.5 text-[10px] font-semibold leading-4 text-white ${badges[t.href].tone}`}>{badges[t.href].n}</span>}
+            {on && <span className="absolute inset-x-3 -bottom-2 h-[2px] rounded bg-ice shadow-[0_0_8px_var(--color-ice)]" />}
+          </Link>
+        );
+      })}
+    </nav>
   );
 }

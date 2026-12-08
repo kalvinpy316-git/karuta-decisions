@@ -13,6 +13,8 @@ A local web app that turns your daily Karuta `ksheet` CSV into Keep / Use / Burn
 
 Both use the same `data/karuta.db`, so your decisions are shared.
 
+**On another PC (laptop):** run `npm run laptop:pack`, copy the `laptop-package` folder over, and double-click **Install Karuta Decisions.cmd** there. Add `-- -NoData` to leave the laptop's own data alone, or `-- -NoArt` to skip the card art. Details: `Vault/01 Project/Laptop Install.md`.
+
 ## Keyboard and mouse
 
 - **Double-click** any card (table row, queue card, up-next card) to open its details: score breakdown, cosmetics, worker grades, other copies, and **Change art**.
@@ -22,6 +24,30 @@ Both use the same `data/karuta.db`, so your decisions are shared.
 ## Card art
 
 Looked up automatically on AniList by character + series, and cached in `cache/images/` (gitignored). The sidebar shows "Finding art" while lookups run, about 27 a minute. Unsure matches get a yellow **?**. To fix one, open the card's details → **Change art**: pick another AniList match, paste a link, upload a file, or paste a screenshot with Ctrl+V.
+
+Characters AniList doesn't have (mostly from games) are looked up on the series' **Fandom wiki** next (`src/lib/art/fandom.ts`). In **Change art → Fandom wiki** you can search a wiki by hand. **Settings → Card art** retries all missing art on Fandom and lists the wikis remembered per series.
+
+Series AniList misses use a built-in list of checked wikis (`src/lib/art/wikis.ts`). **Settings → Card art** lists series still missing art. Drag an image or image link onto a card's art to use it. Choose **This card only** to keep the real Karuta card (frame included, e.g. from `k!view`) for that one card.
+
+## Workers
+
+Cards with worker effort 75+ get a **Worker** tag and are listed on the **Workers** tab, with effort and grades first. Grades are colour-coded (S gold … F red). The cut-offs are `effortTiers` and `workerEffortAtLeast` in `src/rules.ts`.
+
+The **Job board** at the top of the Workers tab holds your five working cards (slots A–E, saved per profile). It suggests better cards and has copyable `k!jw` / `k!jn` / `k!work` lines. The command text is in `src/lib/karuta.ts`.
+
+## Binder and series
+
+The **Binder** tab shows cards in a ring binder with 3D page turns (← →, mouse wheel, or drag a page corner). Choose the cards (all, a series, favorites, workers…), the sort (including colour match) and the pocket grid. Drag a card onto another pocket to swap them; the order is saved per binder. Click a card to take it out of its sleeve, tilt it, and flip it to read the back (code, print, quality, burn value, effort, frame, dye, decision). **F** or the Fullscreen button fills the window; Esc leaves. Paper stacks on each side show how far through you are. Binder, Series and Decisions are tabs under **Cards**; What changed is a tab under **Stats**. Code: `src/components/binder/Binder.tsx`, `src/app/binder/page.tsx`.
+
+Click any series name to open its page (`/series?name=…`), or browse every series on the **Series** tab.
+
+## Shop
+
+The **Shop** tab lists items with prices (edit or add them there), what you can afford from the balances you type in, a basket with copyable `k!buy` lines, and a mint dust calculator. Defaults are in `src/lib/shop.ts`.
+
+## Big collections
+
+Card tables show 100 cards per page by default. Change it at the bottom of any table or in **Settings → Card tables**.
 
 ## Favorites and protection
 
@@ -53,7 +79,7 @@ Every sound is synthesized in the app (`src/lib/sfx.ts`), so there are no audio 
 1. Run `ksheet` in Discord and save the CSV.
 2. **Cards**: drop the CSV on the import box. Each import is saved as a dated snapshot.
 3. **Decision queue**: go through the new and borderline cards and mark each one Keep, Use or Burn. Notes are optional.
-4. **Export**: copy the AI review text into a Claude chat if you want a second opinion, then copy the `k!tag` / `k!burn` commands and paste them into Discord yourself.
+4. **Export**: copy the AI review text into a Claude chat if you want a second opinion, then copy the `k!tag` commands (keep, use, and burn to mark cards before burning) and the `k!burn` commands, and paste them into Discord yourself. Codes are comma-separated (`codeSeparator` in `src/rules.ts`).
 
 ## Tuning the scoring
 
@@ -75,3 +101,21 @@ Edit `src/rules.ts` (weights, Keep/Burn thresholds, protection rules, tag names)
 | `src/app/globals.css`, `src/components/ui.tsx` | Look and feel. See `Vault/01 Project/UI Design Direction.md` |
 
 To start over, close the app and delete `data/karuta.db`.
+
+## ksheet timer and tray
+
+Karuta allows one ksheet every 24 hours. Each profile shows a countdown from its last import in the sidebar and in **Settings → Profiles**. The desktop app stays in the tray when you close its window and sends a Windows notification once per import when a profile's 24 hours are up (`electron/main.cjs`, remembered in `%APPDATA%/Karuta Decisions/notifications.json`). Quit from the tray icon's menu.
+
+## What changed and Stats
+
+- **What changed** compares the last two imports: new cards, cards gone (and whether you'd marked them Burn), and wishlist, quality, burn value, effort, tag, frame or dye changes.
+- Each gone card has **why it left** buttons: Traded · Burned · Gave away · Don't know, plus an optional note (e.g. what you traded it for). Click a chosen reason again to clear it. Cards with no reason yet have a yellow edge, and the header counts how many are still to explain. Cards you'd marked Burn show Burned as a dashed hint. Saved per card code in the profile's `departures` table.
+- **Stats**: cards over time, decisions, quality, editions and top series for the active profile.
+
+## Bulk decisions
+
+Tick rows in any card table (Shift-click selects a range, the header box selects the page, "Select all N matching" takes every filtered card), then **Keep all / Use all / Burn / Clear decisions**. Bulk Burn skips protected and favorite cards. Each card keeps its own note.
+
+## Restarting
+
+**Settings → App → Restart app** relaunches the desktop app. If the code changed, it rebuilds first, which takes about a minute. In the browser version the button reloads the tab.

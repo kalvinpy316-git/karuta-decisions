@@ -1,22 +1,31 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { wikiLabel } from "@/lib/art/wikis";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { rules } from "@/rules";
-import type { CardView } from "@/lib/collection";
+import type { CardView, Choice } from "@/lib/collection";
 import { sfx } from "@/lib/sfx";
 import { CardArt, useArt } from "./art";
+import { CardInspect } from "./CardInspect";
 import { Icon } from "./icons";
 import { useCollection } from "./useCollection";
-import { BucketBadge, CardMarks, DecisionButtons, Tag, fmt } from "./ui";
+import { BucketBadge, CardMarks, DecisionButtons, Effort, Grade, Segmented, SeriesName, Stars, Tag, WorkerTag, fmt } from "./ui";
+import { WORKER_STATS } from "@/lib/workers";
+import { normalize } from "@/lib/art/match";
 import { useSettings } from "./useSettings";
+import { AppTagPill, useTags } from "./useTags";
+import Link from "next/link";
 
-const DetailsContext = createContext<{ open: (code: string) => void }>({ open: () => {} });
+/** open(code, list): list is the cards around it (e.g. the table's current order), for ← → in the drawer. */
+const DetailsContext = createContext<{ open: (code: string, list?: string[]) => void }>({ open: () => {} });
 export const useCardDetails = () => useContext(DetailsContext);
 
 /** Holds which card is open and renders the drawer over every screen. */
 export function DetailsProvider({ children }: { children: React.ReactNode }) {
   const [code, setCode] = useState<string | null>(null);
-  const open = useCallback((c: string) => {
+  const [list, setList] = useState<string[] | null>(null);
+  const open = useCallback((c: string, l?: string[]) => {
     setCode(c);
+    setList(l && l.includes(c) ? [...l] : null);
     sfx.open();
   }, []);
   const close = useCallback(() => {
@@ -27,23 +36,47 @@ export function DetailsProvider({ children }: { children: React.ReactNode }) {
   return (
     <DetailsContext.Provider value={value}>
       {children}
-      <Drawer code={code} onClose={close} />
+      <Drawer code={code} list={list} onStep={setCode} onClose={close} />
     </DetailsContext.Provider>
   );
 }
 
-function Drawer({ code, onClose }: { code: string | null; onClose: () => void }) {
+function Drawer({ code, list, onStep, onClose }: { code: string | null; list: string[] | null; onStep: (code: string) => void; onClose: () => void }) {
   const { data, decide } = useCollection();
   const { settings } = useSettings();
   const card = data?.cards.find((c) => c.code === code) ?? null;
   const shown = !!card;
+  // The cards ← → move through: the list it was opened from, else the whole collection. Ones no longer in the ksheet are skipped.
+  const order = useMemo(() => {
+    const have = new Set(data?.cards.map((c) => c.code) ?? []);
+    return (list ?? data?.cards.map((c) => c.code) ?? []).filter((c) => have.has(c));
+  }, [list, data]);
+  const pos = code ? order.indexOf(code) : -1;
+  const step = useCallback(
+    (d: number) => {
+      if (pos < 0 || order.length < 2) return;
+      sfx.tick();
+      onStep(order[(pos + d + order.length) % order.length]);
+    },
+    [pos, order, onStep],
+  );
 
   useEffect(() => {
     if (!shown) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") return onClose();
+      // Leave typing, the held-card view and other key owners alone.
+      const t = e.target instanceof Element ? e.target : null;
+      if (t?.closest("input, textarea, select, [contenteditable=true]") || document.querySelector(".held-stage")) return;
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") step(1);
+      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") step(-1);
+      else return;
+      e.preventDefault();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [shown, onClose]);
+  }, [shown, onClose, step]);
 
   return (
     <div className={`fixed inset-0 z-50 ${shown ? "" : "pointer-events-none"}`} aria-hidden={!shown} data-drawer-open={shown}>
@@ -56,7 +89,16 @@ function Drawer({ code, onClose }: { code: string | null; onClose: () => void })
           shown ? "translate-x-0" : "translate-x-full"
         }`}
       >
-        {card && <Details key={card.code} card={card} onClose={onClose} onDecide={(c, note) => decide(card.code, c, note)} duplicates={data!.cards.filter((x) => x.code !== card.code && x.character === card.character && x.series === card.series)} />}
+        {card && (
+          <Details
+            key={card.code}
+            card={card}
+            onClose={onClose}
+            nav={order.length > 1 && pos >= 0 ? { pos, count: order.length, step } : null}
+            onDecide={(c, note) => decide(card.code, c, note)}
+            duplicates={data!.cards.filter((x) => x.code !== card.code && x.character === card.character && x.series === card.series)}
+          />
+        )}
       </aside>
     </div>
   );
@@ -65,20 +107,38 @@ function Drawer({ code, onClose }: { code: string | null; onClose: () => void })
 function Details({
   card,
   onClose,
+  nav,
   onDecide,
   duplicates,
 }: {
   card: CardView;
   onClose: () => void;
-  onDecide: (c: "keep" | "use" | "burn" | null, note?: string) => void;
+  nav: { pos: number; count: number; step: (d: number) => void } | null;
+  onDecide: (c: Choice | null, note?: string) => void;
   duplicates: CardView[];
 }) {
   const [note, setNote] = useState(card.decision?.note ?? "");
   const [picker, setPicker] = useState(false);
-  const { info } = useArt(card.character, card.series);
+  const { info, cardImage } = useArt(card.character, card.series, card.code);
+  // Where your own image goes: this card only (the real Karuta card, frame included) or every copy of the character.
+  const [scope, setScope] = useState<ArtScope>(card.frame || card.dyeCode ? "card" : "character");
+  const setArt = useArtSetter(card);
+  const [dragging, setDragging] = useState(false);
+  const [dropMsg, setDropMsg] = useState<string | null>(null);
+  const dropOn = async (e: React.DragEvent, to: ArtScope) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragging(false);
+    const input = droppedImage(e.dataTransfer);
+    if (!input) return setDropMsg("That wasn't an image or an image link.");
+    setScope(to);
+    setDropMsg(await setArt(input, to));
+  };
   const { favorite } = useCollection();
   const { settings } = useSettings();
   const big = settings.drawerWidth >= 700;
+  const artRef = useRef<HTMLDivElement>(null);
+  const [held, setHeld] = useState(false);
   const w = rules.weights as Record<string, number>;
   const labels: Record<string, string> = { print: "Low print", wishlists: "Wishlists", quality: "Quality", burnValue: "Burn value", edition: "Edition" };
 
@@ -90,12 +150,68 @@ function Details({
           <Icon name="chevron" size={14} /> Close <kbd>Esc</kbd>
         </button>
         <span className="eyebrow">Card details · {card.code}</span>
+        {nav && (
+          <span className="no-drag ml-auto inline-flex items-center gap-1">
+            <button type="button" onClick={() => nav.step(-1)} className="grid h-7 w-7 place-items-center rounded-full text-slate-400 hover:bg-white/[0.06] hover:text-white" title="Previous card (←)" aria-label="Previous card">
+              <Icon name="chevron" size={14} className="rotate-180" />
+            </button>
+            <span className="font-mono text-[11px] tabular-nums text-slate-500">
+              {nav.pos + 1} / {nav.count}
+            </span>
+            <button type="button" onClick={() => nav.step(1)} className="grid h-7 w-7 place-items-center rounded-full text-slate-400 hover:bg-white/[0.06] hover:text-white" title="Next card (→)" aria-label="Next card">
+              <Icon name="chevron" size={14} />
+            </button>
+            <span className="ml-1 hidden text-[10.5px] text-slate-600 xl:inline">
+              <kbd>←</kbd> <kbd>→</kbd>
+            </span>
+          </span>
+        )}
       </div>
 
       <div className={`min-h-0 flex-1 overflow-y-auto pb-8 ${big ? "px-8" : "px-6"}`}>
         <div className="flex gap-6">
           <div className={`shrink-0 ${big ? "w-56" : "w-40"}`}>
-            <CardArt character={card.character} series={card.series} frame={card.frame} size={big ? "lg" : "md"} />
+            <div
+              className="relative"
+              onDragEnter={(e) => hasDragImage(e.dataTransfer) && (e.preventDefault(), setDragging(true))}
+              onDragOver={(e) => hasDragImage(e.dataTransfer) && e.preventDefault()}
+              onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDragging(false)}
+              onDrop={(e) => dropOn(e, scope)}
+              title="Drag an image or image link here"
+            >
+              <div
+                ref={artRef}
+                role="button"
+                tabIndex={0}
+                onClick={() => setHeld(true)}
+                onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setHeld(true))}
+                className="drawer-art group relative cursor-zoom-in"
+                title="Click to take the card out and flip it · drag an image here to change the art"
+              >
+                <CardArt code={card.code} character={card.character} series={card.series} frame={card.frame} size={big ? "lg" : "md"} />
+                <span className="pointer-events-none absolute inset-x-0 bottom-2 mx-auto w-fit rounded-full bg-black/65 px-2.5 py-1 text-[10.5px] text-slate-200 opacity-0 transition-opacity group-hover:opacity-100">
+                  Inspect
+                </span>
+              </div>
+              {held && <CardInspect card={card} origin={artRef.current} onClose={() => setHeld(false)} detailsBehind />}
+              {dragging && (
+                <div className="absolute inset-0 z-10 flex flex-col gap-1 rounded-2xl bg-black/70 p-1.5 text-center text-[11px] font-medium backdrop-blur-sm">
+                  <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => dropOn(e, "card")} className="grid flex-1 place-items-center rounded-xl border-2 border-dashed border-violet-300/70 px-2 text-violet-100 hover:bg-violet-300/15">
+                    <div>
+                      This card only
+                      <span className="block text-[10px] font-normal text-violet-200/70">real Karuta card, frame included</span>
+                    </div>
+                  </div>
+                  <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => dropOn(e, "character")} className="grid flex-1 place-items-center rounded-xl border-2 border-dashed border-ice/70 px-2 text-ice hover:bg-ice/15">
+                    <div>
+                      Every {card.character}
+                      <span className="block text-[10px] font-normal text-ice/70">all copies share it</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+            {dropMsg && <p className="mt-1 text-[10.5px] text-burn">{dropMsg}</p>}
             <button
               type="button"
               onClick={() => {
@@ -106,9 +222,11 @@ function Details({
             >
               {picker ? "Hide art options" : "Change art"}
             </button>
-            {info && (
+            {cardImage ? (
+              <p className="mt-1.5 text-[10.5px] leading-snug text-violet-200/80">This card&apos;s own Karuta image</p>
+            ) : info && (
               <p className="mt-1.5 text-[10.5px] leading-snug text-slate-500">
-                {info.status === "manual" ? "Picked by you" : info.status === "found" ? "AniList match" : info.status === "low" ? "Possible match, see below" : info.status === "none" ? "No art found" : "Lookup failed"}
+                {info.status === "manual" ? "Picked by you" : info.status === "found" ? (info.matched?.endsWith(" wiki") ? "Wiki match" : "AniList match") : info.status === "low" ? "Possible match, see below" : info.status === "none" ? "No art found" : "Lookup failed"}
                 {info.matched && info.status !== "none" ? `: ${info.matched}` : ""}
               </p>
             )}
@@ -117,7 +235,9 @@ function Details({
           <div className="min-w-0 flex-1">
             <div className="mb-2 flex flex-wrap gap-1.5">
               {card.isNew && <Tag tone="ice">new</Tag>}
+              <WorkerTag effort={card.workerEffort} />
               {card.tag && <Tag tone="violet">#{card.tag}</Tag>}
+              <AppTagPill code={card.code} />
               {card.alias && <Tag>alias {card.alias}</Tag>}
             </div>
             <div className="flex items-start justify-between gap-3">
@@ -125,7 +245,7 @@ function Details({
               <CardMarks size={18} protectedBy={card.protectedBy} favorite={card.favorite} onFavorite={(on) => favorite("card", card.code, on)} />
             </div>
             <p className="flex items-center gap-2 font-serif text-lg text-slate-400">
-              {card.series}
+              <SeriesName series={card.series} favorite={card.favoriteSeries} />
               <button
                 type="button"
                 onClick={() => favorite("series", card.series, !card.favoriteSeries)}
@@ -153,10 +273,13 @@ function Details({
         </div>
 
         {info?.status === "low" && !picker && <Suggestion card={card} />}
-        {picker && <ArtPicker card={card} onDone={() => setPicker(false)} />}
+        {picker && <ArtPicker card={card} scope={scope} setScope={setScope} onDone={() => setPicker(false)} />}
 
         <Section title="Decision">
-          <DecisionButtons value={card.decision?.choice ?? null} onChange={(c) => onDecide(c, note)} />
+          <div className="flex flex-wrap items-center gap-3">
+            <DecisionButtons value={card.decision?.choice ?? null} onChange={(c) => onDecide(c, note)} />
+            <TagPicker code={card.code} />
+          </div>
           <textarea
             value={note}
             onChange={(e) => setNote(e.target.value)}
@@ -172,11 +295,11 @@ function Details({
             items={[
               ["Print", `#${fmt(card.number)}`],
               ["Edition", card.edition],
-              ["Quality", `${card.quality} / 4`],
+              ["Quality", <Stars key="q" q={card.quality} size={14} />],
               ["Wishlists", fmt(card.wishlists)],
               ["Burn value", fmt(card.burnValue)],
               ["Obtained", new Date(card.obtainedTimestamp).toLocaleDateString()],
-              ["Drop quality", card.dropQuality],
+              ["Drop quality", <Stars key="dq" q={card.dropQuality} size={14} />],
               ["Fights", card.fights],
             ]}
           />
@@ -211,7 +334,12 @@ function Details({
         </Section>
 
         <Section title="Worker">
-          <Grid items={[["Effort", card.workerEffort], ...Object.entries(card.workerGrades).map(([k, v]) => [k[0].toUpperCase() + k.slice(1), v || "—"] as [string, string])]} />
+          <Grid
+            items={[
+              ["Effort", <Effort key="e" value={card.workerEffort} />],
+              ...WORKER_STATS.map((k) => [k[0].toUpperCase() + k.slice(1), <Grade key={k} g={card.workerGrades[k] ?? ""} />] as [string, React.ReactNode]),
+            ]}
+          />
         </Section>
 
         {duplicates.length > 0 && (
@@ -220,7 +348,7 @@ function Details({
               {duplicates.map((d) => (
                 <li key={d.code} className="flex justify-between rounded-lg border border-white/[0.06] px-3 py-1.5">
                   <span className="text-slate-300">
-                    ed{d.edition} #{fmt(d.number)} · Q{d.quality}
+                    ed{d.edition} #{fmt(d.number)} · <Stars q={d.quality} size={11} />
                   </span>
                   <span className="font-mono text-xs text-slate-500">{d.code}</span>
                 </li>
@@ -230,6 +358,39 @@ function Details({
         )}
       </div>
     </>
+  );
+}
+
+/** Pick the card's app tag (Tags tab). */
+function TagPicker({ code }: { code: string }) {
+  const { store, setCards, tagOf } = useTags();
+  const cur = tagOf(code);
+  if (!store.tags.length)
+    return (
+      <Link href="/tags" className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-ice">
+        <Icon name="tag" size={13} /> Make a tag
+      </Link>
+    );
+  return (
+    <label className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.08] bg-black/30 pl-3 pr-1 text-xs text-slate-300 focus-within:border-ice/50" title="App tag (Tags tab)">
+      <span className="text-sm leading-none">{cur?.emoji || <Icon name="tag" size={13} />}</span>
+      <select
+        value={cur?.name ?? ""}
+        onChange={(e) => {
+          setCards([code], e.target.value || null);
+          if (e.target.value) sfx.assign();
+          else sfx.clear();
+        }}
+        className="h-7 rounded-full bg-transparent pr-1 text-xs text-slate-200 focus:outline-none"
+      >
+        <option value="">No tag</option>
+        {store.tags.map((t) => (
+          <option key={t.name} value={t.name}>
+            {t.emoji} {t.name}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -263,13 +424,13 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function Grid({ items }: { items: [string, string | number][] }) {
+function Grid({ items }: { items: [string, React.ReactNode][] }) {
   return (
     <dl className="grid grid-cols-4 gap-2">
       {items.map(([k, v]) => (
         <div key={k} className="rounded-xl border border-white/[0.06] bg-black/20 px-3 py-2">
           <dt className="eyebrow text-[9.5px]!">{k}</dt>
-          <dd className="mt-0.5 truncate text-sm font-semibold tabular-nums text-white">{v}</dd>
+          <dd className={`mt-0.5 text-sm font-semibold tabular-nums text-white ${typeof v === "object" ? "" : "truncate"}`}>{v}</dd>
         </div>
       ))}
     </dl>
@@ -311,39 +472,103 @@ function Suggestion({ card }: { card: CardView }) {
   );
 }
 
-interface Candidate {
-  id: number;
+/** One pickable image from AniList or a Fandom wiki. */
+interface Pick {
+  key: string;
   name: string;
   image: string | null;
-  media: string[];
-  score: number;
+  sub: string;
+  anilistId?: number;
 }
+type Source = "anilist" | "fandom";
 
-/** Fix wrong or missing art: pick an AniList match, paste a link, upload/paste an image, or reset. */
-function ArtPicker({ card, onDone }: { card: CardView; onDone: () => void }) {
-  const { refresh } = useArt(card.character, card.series);
+/** Fix wrong or missing art: pick an AniList or Fandom wiki match, paste a link, upload/paste an image, or reset. */
+function ArtPicker({ card, scope, setScope, onDone }: { card: CardView; scope: ArtScope; setScope: (s: ArtScope) => void; onDone: () => void }) {
+  const { refresh, cardImage } = useArt(card.character, card.series, card.code);
+  const setArt = useArtSetter(card);
+  const [over, setOver] = useState(false);
+  async function applyOwn(input: File | string) {
+    setBusy(true);
+    setMsg(null);
+    const err = await setArt(input, scope);
+    setBusy(false);
+    if (err) return setMsg(err);
+    onDone();
+  }
+  const { settings, update } = useSettings();
+  const seriesKey = normalize(card.series);
+  const [source, setSource] = useState<Source>("anilist");
   const [q, setQ] = useState(card.character);
-  const [results, setResults] = useState<Candidate[] | null>(null);
+  const [wiki, setWiki] = useState(settings.wikis[seriesKey] ?? "");
+  const [usedWiki, setUsedWiki] = useState<string | null>(null);
+  const [results, setResults] = useState<Pick[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [url, setUrl] = useState("");
 
+  // Only the latest search may show results (a slow AniList answer must not overwrite a Fandom one).
+  const latest = useRef(0);
   const search = useCallback(
-    async (query: string) => {
+    async (src: Source, query: string, wikiName?: string) => {
+      const ticket = ++latest.current;
       setBusy(true);
       setMsg(null);
-      const res = await fetch(`/api/art/candidates?code=${encodeURIComponent(card.code)}&q=${encodeURIComponent(query)}`);
+      setResults(null);
+      const p = new URLSearchParams({ code: card.code, q: query });
+      if (src === "fandom") {
+        p.set("source", "fandom");
+        if (wikiName) p.set("wiki", wikiName);
+      }
+      const res = await fetch(`/api/art/candidates?${p}`);
       const body = await res.json();
+      if (ticket !== latest.current) return;
       setBusy(false);
       if (!res.ok) return setMsg(body.error);
-      setResults(body.candidates);
+      if (src === "fandom") {
+        setUsedWiki(body.wiki);
+        if (body.wiki && !wikiName) setWiki(body.wiki);
+        setResults(
+          (body.candidates as { name: string; image: string; wiki: string }[]).map((c) => ({ key: c.image, name: c.name, image: c.image, sub: `${c.wiki} wiki` })),
+        );
+      } else {
+        setResults(
+          (body.candidates as { id: number; name: string; image: string | null; media: string[] }[]).map((c) => ({
+            key: String(c.id),
+            name: c.name,
+            image: c.image,
+            sub: c.media[0] ?? "—",
+            anilistId: c.id,
+          })),
+        );
+      }
     },
     [card.code],
   );
 
   useEffect(() => {
-    search(card.character);
-  }, [search, card.character]);
+    search(source, card.character, source === "fandom" ? settings.wikis[seriesKey] : undefined);
+  }, [search, source, card.character]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Remember this series' wiki, then look for the series' other missing art there too. */
+  async function rememberWiki(w: string) {
+    if (settings.wikis[seriesKey] !== w) {
+      const wikis = { ...settings.wikis, [seriesKey]: w };
+      update({ wikis });
+      await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ wikis }) });
+    }
+    await fetch("/api/art", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "fandomRetry", series: card.series }) });
+  }
+
+  function choose(r: Pick) {
+    if (!r.image) return;
+    if (source === "fandom" && usedWiki) {
+      void post({ action: "choose", url: r.image, label: `${r.name} · ${r.sub}` }).then((ok) => {
+        if (ok) void rememberWiki(usedWiki);
+      });
+    } else {
+      void post({ action: "choose", url: r.image, anilistId: r.anilistId, label: `${r.name}${r.sub !== "—" ? ` · ${r.sub}` : ""}` });
+    }
+  }
 
   async function post(body: object) {
     setBusy(true);
@@ -353,33 +578,20 @@ function ArtPicker({ card, onDone }: { card: CardView; onDone: () => void }) {
     setBusy(false);
     if (!res.ok) {
       sfx.error();
-      return setMsg(out.error);
+      setMsg(out.error);
+      return false;
     }
     sfx.success();
     await refresh();
     onDone();
+    return true;
   }
 
-  async function upload(file: File) {
-    setBusy(true);
-    const fd = new FormData();
-    fd.append("code", card.code);
-    fd.append("file", file);
-    const res = await fetch("/api/art/upload", { method: "POST", body: fd });
-    const out = await res.json();
-    setBusy(false);
-    if (!res.ok) {
-      sfx.error();
-      return setMsg(out.error);
-    }
-    sfx.success();
-    await refresh();
-    onDone();
-  }
+  const upload = (file: File) => applyOwn(file);
 
   return (
     <div
-      className="mt-5 rounded-2xl border border-ice/25 bg-ice/[0.03] p-4"
+      className={`mt-5 rounded-2xl border p-4 transition-colors ${over ? "border-ice/70 bg-ice/[0.08]" : "border-ice/25 bg-ice/[0.03]"}`}
       onPaste={(e) => {
         const f = [...e.clipboardData.files].find((x) => x.type.startsWith("image/"));
         if (f) {
@@ -387,53 +599,112 @@ function ArtPicker({ card, onDone }: { card: CardView; onDone: () => void }) {
           upload(f);
         }
       }}
+      onDragEnter={(e) => hasDragImage(e.dataTransfer) && (e.preventDefault(), setOver(true))}
+      onDragOver={(e) => hasDragImage(e.dataTransfer) && e.preventDefault()}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setOver(false);
+        const input = droppedImage(e.dataTransfer);
+        if (input) void applyOwn(input);
+        else setMsg("That wasn't an image or an image link.");
+      }}
     >
-      <p className="eyebrow mb-2">AniList matches {busy && "· searching…"}</p>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <Segmented
+          value={source}
+          onChange={setSource}
+          options={[
+            { value: "anilist", label: "AniList" },
+            { value: "fandom", label: <>Wiki <span className="text-[10px] text-slate-500">games</span></> },
+          ]}
+        />
+        <span className="eyebrow">{busy ? "searching…" : source === "fandom" && usedWiki ? wikiLabel(usedWiki) : ""}</span>
+      </div>
       <form
         className="mb-3 flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          search(q);
+          search(source, q, source === "fandom" ? wiki : undefined);
         }}
       >
-        <input value={q} onChange={(e) => setQ(e.target.value)} className="h-8 flex-1 rounded-full border border-white/[0.08] bg-black/30 px-3 text-sm focus:border-ice/50 focus:outline-none" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Character name" className="h-8 flex-1 rounded-full border border-white/[0.08] bg-black/30 px-3 text-sm focus:border-ice/50 focus:outline-none" />
+        {source === "fandom" && (
+          <input
+            value={wiki}
+            onChange={(e) => setWiki(e.target.value)}
+            placeholder="wiki, e.g. genshin-impact or jojowiki.com"
+            title="The part before .fandom.com, a link from the wiki, or jojowiki.com / iopwiki.com"
+            className="h-8 w-48 rounded-full border border-white/[0.08] bg-black/30 px-3 font-mono text-xs placeholder:font-sans placeholder:text-slate-600 focus:border-ice/50 focus:outline-none"
+          />
+        )}
         <button type="submit" className="btn-glass inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs">
           <Icon name="search" size={13} /> Search
         </button>
       </form>
-      {results && results.length === 0 && <p className="mb-3 text-xs text-slate-500">No AniList characters for “{q}”. Try another spelling, or use a link or your own image below.</p>}
+      {source === "fandom" && !busy && results && !usedWiki && (
+        <p className="mb-3 text-xs text-slate-500">
+          Couldn&apos;t find a wiki for “{card.series}”. Type its name (the part before .fandom.com) and search.
+        </p>
+      )}
+      {results && results.length === 0 && (source === "anilist" || usedWiki) && (
+        <p className="mb-3 text-xs text-slate-500">
+          Nothing for “{q}”{source === "fandom" ? ` on ${usedWiki}` : " on AniList"}.{" "}
+          {source === "anilist" ? (
+            <button type="button" className="text-ice hover:underline" onClick={() => setSource("fandom")}>
+              Try the wiki
+            </button>
+          ) : (
+            "Try another spelling"
+          )}
+          , or use a link or your own image below.
+        </p>
+      )}
       {results && results.length > 0 && (
         <div className="mb-4 grid grid-cols-4 gap-2">
           {results.map((r) => (
             <button
-              key={r.id}
+              key={r.key}
               type="button"
               disabled={!r.image || busy}
-              onClick={() => r.image && post({ action: "choose", url: r.image, anilistId: r.id, label: `${r.name}${r.media[0] ? ` · ${r.media[0]}` : ""}` })}
+              onClick={() => choose(r)}
               className="group overflow-hidden rounded-xl border border-white/[0.08] text-left transition-colors hover:border-ice/60 disabled:opacity-40"
-              title={r.media.join(" · ")}
+              title={`${r.name} · ${r.sub}`}
             >
               {r.image ? (
-                // eslint-disable-next-line @next/next/no-img-element -- AniList thumbnails, shown only while picking
-                <img src={r.image} alt={r.name} className="aspect-[2/3] w-full object-cover" />
+                // eslint-disable-next-line @next/next/no-img-element -- remote thumbnails, shown only while picking
+                <img src={r.image} alt={r.name} referrerPolicy="no-referrer" className="aspect-[2/3] w-full bg-black/30 object-cover transition-transform duration-300 group-hover:scale-105" />
               ) : (
                 <div className="aspect-[2/3] w-full bg-white/5" />
               )}
               <div className="p-1.5">
                 <p className="truncate text-[11px] font-medium text-white">{r.name}</p>
-                <p className="truncate text-[10px] text-slate-500">{r.media[0] ?? "—"}</p>
+                <p className="truncate text-[10px] text-slate-500">{r.sub}</p>
               </div>
             </button>
           ))}
         </div>
       )}
+      {source === "fandom" && (
+        <p className="-mt-2 mb-4 text-[11px] text-slate-500">Picking an image here also remembers this wiki for {card.series} and looks up its other cards with missing art.</p>
+      )}
 
-      <p className="eyebrow mb-2">Or use your own</p>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="eyebrow">Or use your own</p>
+        <Segmented
+          value={scope}
+          onChange={setScope}
+          options={[
+            { value: "character", label: <>Every {card.character}</> },
+            { value: "card", label: <>This card only <span className="text-[10px] text-slate-500">Karuta card + frame</span></> },
+          ]}
+        />
+      </div>
       <form
         className="flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          if (url.trim()) post({ action: "choose", url: url.trim(), label: "image link" });
+          if (url.trim()) void applyOwn(url.trim());
         }}
       >
         <input
@@ -450,7 +721,19 @@ function ArtPicker({ card, onDone }: { card: CardView; onDone: () => void }) {
           <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
         </label>
       </form>
-      <p className="mt-2 text-[11px] text-slate-500">Tip: copy an image (e.g. a k!view screenshot) and press Ctrl+V here.</p>
+      <p className="mt-2 text-[11px] text-slate-500">
+        Drag an image or image link onto this box or onto the card, or copy one and press Ctrl+V.{" "}
+        {scope === "card" ? (
+          <>For the real card, run <span className="font-mono text-slate-300">k!view {card.code}</span> in Discord and drag (or copy) the card image here.</>
+        ) : (
+          <>It replaces the art for every copy of {card.character}.</>
+        )}
+      </p>
+      {cardImage && (
+        <button type="button" onClick={() => post({ action: "clearCardImage" })} className="mt-2 text-xs text-violet-200 hover:text-white">
+          Remove this card&apos;s own image (back to the character art)
+        </button>
+      )}
 
       <div className="mt-4 flex gap-3 text-xs">
         <button type="button" onClick={() => post({ action: "reset" })} className="text-slate-400 hover:text-white">
@@ -462,5 +745,54 @@ function ArtPicker({ card, onDone }: { card: CardView; onDone: () => void }) {
       </div>
       {msg && <p className="mt-3 text-xs text-burn">{msg}</p>}
     </div>
+  );
+}
+
+export type ArtScope = "character" | "card";
+
+/** True while dragging something that could be an image (a file, or a link from a browser or Discord). */
+export function hasDragImage(dt: DataTransfer) {
+  return [...dt.types].some((t) => t === "Files" || t === "text/uri-list" || t === "text/html" || t === "text/plain");
+}
+
+/** The dropped image file, or the image link inside a dropped link or <img>. */
+export function droppedImage(dt: DataTransfer): File | string | null {
+  const file = [...dt.files].find((f) => f.type.startsWith("image/"));
+  if (file) return file;
+  const html = dt.getData("text/html");
+  const fromHtml = html.match(/<img[^>]+src=["']([^"']+)["']/i)?.[1];
+  const link = (fromHtml || dt.getData("text/uri-list").split(/\r?\n/).find((l) => l && !l.startsWith("#")) || dt.getData("text/plain")).trim();
+  return /^https?:\/\//i.test(link) ? link.replace(/&amp;/g, "&") : null;
+}
+
+/** Save your own image (file or link) for this card only or for every copy of the character. Returns an error message, or null. */
+export function useArtSetter(card: CardView) {
+  const { refresh } = useArt(card.character, card.series, card.code);
+  return useCallback(
+    async (input: File | string, scope: ArtScope): Promise<string | null> => {
+      let res: Response;
+      if (typeof input === "string") {
+        res = await fetch("/api/art", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: card.code, action: scope === "card" ? "cardImage" : "choose", url: input, label: "image link" }),
+        });
+      } else {
+        const fd = new FormData();
+        fd.append("code", card.code);
+        fd.append("scope", scope);
+        fd.append("file", input);
+        res = await fetch("/api/art/upload", { method: "POST", body: fd });
+      }
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        sfx.error();
+        return out.error ?? "Could not use that image.";
+      }
+      sfx.success();
+      await refresh();
+      return null;
+    },
+    [card.code, refresh],
   );
 }

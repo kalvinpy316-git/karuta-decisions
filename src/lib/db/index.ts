@@ -178,3 +178,10 @@ export async function profileCardCount(p: Profile): Promise<number> {
   const { rows } = await c.execute("SELECT row_count FROM snapshots ORDER BY id DESC LIMIT 1");
   return rows.length ? Number(rows[0].row_count) : 0;
 }
+
+/** When the profile's newest ksheet was imported (ms), or null if never. */
+export async function profileLastImport(p: Profile): Promise<number | null> {
+  const c = (await open(profilePath(p))).client;
+  const { rows } = await c.execute("SELECT imported_at FROM snapshots ORDER BY id DESC LIMIT 1");
+  return rows.length ? Number(rows[0].imported_at) : null;
+}

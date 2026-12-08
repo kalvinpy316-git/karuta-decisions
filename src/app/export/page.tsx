@@ -1,8 +1,8 @@
 "use client";
 import { useMemo, useState } from "react";
 import { useCollection } from "@/components/useCollection";
-import { CopyButton, PageHeader, fmt } from "@/components/ui";
-import { aiReviewText, burnCommands, burnPlan, tagCommands } from "@/lib/exports";
+import { CopyButton, PageHeader, Stars, fmt } from "@/components/ui";
+import { aiReviewText, burnCommands, burnPlan, burnTagCommands, tagCommands, tradeCodes } from "@/lib/exports";
 import { rules } from "@/rules";
 
 export default function ExportPage() {
@@ -13,9 +13,13 @@ export default function ExportPage() {
     if (!data) return null;
     const plan = burnPlan(data.cards);
     return {
-      tags: tagCommands(data.cards, rules.exportTags, rules.codesPerCommand),
+      tags: tagCommands(data.cards, rules.exportTags, rules.codesPerCommand, rules.codeSeparator),
       plan,
-      burns: burnCommands(plan.burn, rules.codesPerCommand),
+      burnTags: burnTagCommands(plan.burn, rules.exportTags.burn, rules.codesPerCommand, rules.codeSeparator),
+      burnTagged: plan.burn.filter((c) => c.tag === rules.exportTags.burn).length,
+      trade: tradeCodes(data.cards, rules.codeSeparator),
+      tradeCount: data.cards.filter((c) => c.decision?.choice === "trade").length,
+      burns: burnCommands(plan.burn, rules.codesPerCommand, rules.codeSeparator),
       burnTotal: plan.burn.reduce((s, c) => s + c.burnValue, 0),
       review: aiReviewText(data.cards, data.thresholds),
       reviewCount: data.cards.filter((c) => c.isNew || c.bucket === "review").length,
@@ -42,18 +46,48 @@ export default function ExportPage() {
       <Section
         n={2}
         title="Tag commands"
-        subtitle={`Keep → "${rules.exportTags.keep}", Use → "${rules.exportTags.use}". Cards that already carry the tag are skipped.`}
-        action={<CopyButton text={out.tags.join("\n")} />}
+        subtitle={`Keep → "${rules.exportTags.keep}", Use → "${rules.exportTags.use}", Trade → "${rules.exportTags.trade}", Burn → "${rules.exportTags.burn}". Cards that already carry the tag are skipped, and protected cards never get the burn tag.`}
+        action={<CopyButton text={[...out.tags, ...out.burnTags].join("\n")} />}
       >
-        {out.tags.length ? <Pre text={out.tags.join("\n")} /> : <Empty>No cards marked Keep or Use yet.</Empty>}
+        {out.tags.length || out.burnTags.length ? (
+          <div className="space-y-3">
+            {out.tags.length > 0 && <Pre text={out.tags.join("\n")} />}
+            {out.burnTags.length > 0 && (
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <p className="text-xs text-slate-400">
+                    Burn tag · mark the cards in Discord before you burn them (tags can be removed again)
+                  </p>
+                  <CopyButton text={out.burnTags.join("\n")} />
+                </div>
+                <Pre text={out.burnTags.join("\n")} />
+              </div>
+            )}
+          </div>
+        ) : (
+          <Empty>
+            {out.burnTagged ? `No Keep, Use or Trade cards to tag; all ${out.burnTagged} Burn cards already carry "${rules.exportTags.burn}".` : "No cards marked Keep, Use, Trade or Burn yet."}
+          </Empty>
+        )}
         <p className="mt-3 text-xs text-slate-500">
-          First time: create the tags with <span className="font-mono text-slate-400">k!tagcreate {rules.exportTags.keep}</span> and{" "}
-          <span className="font-mono text-slate-400">k!tagcreate {rules.exportTags.use}</span>. Try a short list first.
+          First time: create the tags with <span className="font-mono text-slate-400">k!tagcreate {rules.exportTags.keep}</span>,{" "}
+          <span className="font-mono text-slate-400">k!tagcreate {rules.exportTags.use}</span>,{" "}
+          <span className="font-mono text-slate-400">k!tagcreate {rules.exportTags.trade}</span> and{" "}
+          <span className="font-mono text-slate-400">k!tagcreate {rules.exportTags.burn}</span>. Try a short list first.
         </p>
       </Section>
 
       <Section
         n={3}
+        title="Multitrade codes"
+        subtitle={`${out.tradeCount} card${out.tradeCount === 1 ? "" : "s"} marked Trade, as one comma-separated list to paste into a Karuta multitrade.`}
+        action={<CopyButton text={out.trade} />}
+      >
+        {out.trade ? <Pre text={out.trade} /> : <Empty>No cards marked Trade yet.</Empty>}
+      </Section>
+
+      <Section
+        n={4}
         title="Burn commands"
         subtitle="Cards you marked Burn. Protected cards are never included."
         action={<CopyButton text={confirmed ? out.burns.join("\n") : ""} disabledLabel="Confirm first" />}
@@ -70,7 +104,7 @@ export default function ExportPage() {
               {out.plan.burn.map((c) => (
                 <li key={c.code} className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-black/20 px-3.5 py-2">
                   <span className="text-sm text-white">
-                    {c.character} <span className="text-slate-500">· ed{c.edition} #{fmt(c.number)} · Q{c.quality}</span>
+                    {c.character} <span className="text-slate-500">· ed{c.edition} #{fmt(c.number)} · <Stars q={c.quality} size={10} /></span>
                   </span>
                   <span className="font-mono text-[11px] text-slate-500">{c.code}</span>
                 </li>

@@ -6,6 +6,7 @@ import { DetailsProvider } from "@/components/CardDetails";
 import { SettingsProvider } from "@/components/useSettings";
 import { ProfilesProvider } from "@/components/useProfiles";
 import { CollectionProvider } from "@/components/useCollection";
+import { TagsProvider } from "@/components/useTags";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -24,11 +25,13 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <SettingsProvider>
           <ProfilesProvider>
             <CollectionProvider>
-              <ArtProvider>
-                <DetailsProvider>
-                  <AppShell>{children}</AppShell>
-                </DetailsProvider>
-              </ArtProvider>
+              <TagsProvider>
+                <ArtProvider>
+                  <DetailsProvider>
+                    <AppShell>{children}</AppShell>
+                  </DetailsProvider>
+                </ArtProvider>
+              </TagsProvider>
             </CollectionProvider>
           </ProfilesProvider>
         </SettingsProvider>

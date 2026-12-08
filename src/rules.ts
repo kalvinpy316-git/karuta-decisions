@@ -51,8 +51,25 @@ export const rules = {
   /** On the first import, cards obtained within this many hours of the newest card count as "new". */
   newWindowHours: 24,
 
+  /**
+   * Worker effort → letter tier, highest first. PLACEHOLDER cut-offs (2026-12-01): on Joshua's 2,203 cards
+   * effort runs 0–199, and about 5% reach 75+.
+   */
+  effortTiers: [
+    ["S", 150],
+    ["A", 100],
+    ["B", 75],
+    ["C", 50],
+    ["D", 25],
+    ["F", 0],
+  ] as [string, number][],
+  /** Cards at or above this effort get the "Worker" tag and appear on the Workers tab. PLACEHOLDER. */
+  workerEffortAtLeast: 75,
+
   /** Karuta tag names used by the k!tag export. Create them once in Discord with k!tagcreate. */
-  exportTags: { keep: "keep", use: "use" },
+  exportTags: { keep: "keep", use: "use", trade: "trade", burn: "burn" },
+  /** How card codes are joined in a command. Karuta takes codes separated by commas. */
+  codeSeparator: ", ",
   /** Max card codes per pasted command (keeps messages short). */
   codesPerCommand: 10,
 };

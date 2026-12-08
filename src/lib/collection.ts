@@ -1,12 +1,12 @@
 import { desc, eq, inArray, lt } from "drizzle-orm";
 import { getDb } from "./db";
-import { cards, decisions, favorites, rules as rulesTable, snapshotCards, snapshots } from "./db/schema";
+import { cards, decisions, departures, favorites, rules as rulesTable, snapshotCards, snapshots } from "./db/schema";
 import { normalize } from "./art/match";
 import type { Card } from "./ksheet";
 import { rules } from "@/rules";
 import { rulesVersion, scoreCard, type Scored } from "./scoring";
 
-export type Choice = "keep" | "use" | "burn";
+export type Choice = "keep" | "use" | "trade" | "burn";
 
 /** What the browser gets per card. Private ID columns (dropper, grabber, guild) are left out. */
 export interface CardView extends Omit<Card, "raw">, Scored {
@@ -17,6 +17,8 @@ export interface CardView extends Omit<Card, "raw">, Scored {
   duplicates: number; // other copies with same character + edition
   decision: { choice: Choice; note: string; decidedAt: number } | null;
   workerGrades: Record<string, string>;
+  /** Injured worker: recovers at this time (ms). Null when healthy or never worked. */
+  workerRecoveryAt: number | null;
 }
 
 export interface CollectionView {
@@ -131,6 +133,7 @@ export async function loadCollection(): Promise<CollectionView> {
       duplicates: (dupCount.get(dupKey(c)) ?? 1) - 1,
       decision: d ? { choice: d.choice, note: d.note, decidedAt: d.decidedAt } : null,
       workerGrades,
+      workerRecoveryAt: Number(raw["worker.recoveryTimestamp"]) > 0 ? Number(raw["worker.recoveryTimestamp"]) : null,
     };
   });
   view.sort((a, b) => b.score - a.score);
@@ -138,25 +141,154 @@ export async function loadCollection(): Promise<CollectionView> {
 }
 
 export async function setDecision(code: string, choice: Choice | null, note: string) {
+  const done = await setDecisions([code], choice, note);
+  if (!done) throw new Error(`Unknown card ${code}`);
+}
+
+/** Set (or clear, with null) the same choice on many cards in one go. Returns how many were saved. */
+export async function setDecisions(codes: string[], choice: Choice | null, note?: string) {
   const db = await getDb();
+  if (!codes.length) return 0;
   if (choice === null) {
-    await db.delete(decisions).where(eq(decisions.code, code));
+    await db.delete(decisions).where(inArray(decisions.code, codes));
+    return codes.length;
+  }
+  const rows = await db.select().from(cards).where(inArray(cards.code, codes));
+  const fav = await loadFavorites();
+  const version = await ensureRulesRow();
+  const old = new Map((await db.select().from(decisions).where(inArray(decisions.code, codes))).map((d) => [d.code, d.note]));
+  const now = Date.now();
+  await db.transaction(async (tx) => {
+    for (const row of rows) {
+      const card = JSON.parse(row.data) as Card;
+      const scored = scoreCard(card, rules, favoriteReasons(fav.cards.has(row.code), fav.series.has(normalize(card.series))));
+      const values = {
+        code: row.code,
+        choice,
+        // A bulk change keeps each card's own note.
+        note: note ?? old.get(row.code) ?? "",
+        decidedAt: now,
+        rulesVersion: version,
+        bucketAtDecision: scored.bucket,
+        scoreAtDecision: scored.score,
+      };
+      await tx.insert(decisions).values(values).onConflictDoUpdate({ target: decisions.code, set: values });
+    }
+  });
+  return rows.length;
+}
+
+/* ---------------- What changed between the last two imports ---------------- */
+
+export interface ChangeCard {
+  code: string;
+  character: string;
+  series: string;
+  edition: number;
+  number: number;
+  quality: number;
+  decision: Choice | null;
+}
+export type DepartureReason = "traded" | "burned" | "gifted" | "unknown";
+/** A gone card plus what you wrote about why it left (null = not explained yet). */
+export interface GoneCard extends ChangeCard {
+  departure: { reason: DepartureReason; note: string; updatedAt: number } | null;
+}
+export interface FieldChange {
+  label: string;
+  from: string | number;
+  to: string | number;
+  /** +1 better, -1 worse, 0 neither (text fields). */
+  dir: 1 | -1 | 0;
+}
+export interface ChangesView {
+  latest: { id: number; importedAt: number; rowCount: number } | null;
+  previous: { id: number; importedAt: number; rowCount: number } | null;
+  added: ChangeCard[];
+  gone: GoneCard[];
+  changed: (ChangeCard & { changes: FieldChange[] })[];
+}
+
+const NUM_FIELDS: [keyof Card, string][] = [
+  ["wishlists", "Wishlists"],
+  ["quality", "Quality"],
+  ["burnValue", "Burn value"],
+  ["workerEffort", "Effort"],
+];
+const TEXT_FIELDS: [keyof Card, string][] = [
+  ["tag", "Tag"],
+  ["frame", "Frame"],
+  ["dyeName", "Dye"],
+  ["alias", "Alias"],
+];
+
+export async function loadChanges(): Promise<ChangesView> {
+  const db = await getDb();
+  const [latest, previous] = await db.select().from(snapshots).orderBy(desc(snapshots.id)).limit(2);
+  const empty = { added: [], gone: [], changed: [] };
+  if (!latest) return { latest: null, previous: null, ...empty };
+  if (!previous) return { latest, previous: null, ...empty };
+
+  const load = async (id: number) =>
+    new Map((await db.select().from(snapshotCards).where(eq(snapshotCards.snapshotId, id))).map((r) => [r.code, JSON.parse(r.data) as Card]));
+  const [now, before] = await Promise.all([load(latest.id), load(previous.id)]);
+  const decided = new Map((await db.select().from(decisions)).map((d) => [d.code, d.choice as Choice]));
+  const brief = (c: Card): ChangeCard => ({
+    code: c.code,
+    character: c.character,
+    series: c.series,
+    edition: c.edition,
+    number: c.number,
+    quality: c.quality,
+    decision: decided.get(c.code) ?? null,
+  });
+
+  const added: ChangeCard[] = [];
+  const changed: ChangesView["changed"] = [];
+  for (const [code, c] of now) {
+    const old = before.get(code);
+    if (!old) {
+      added.push(brief(c));
+      continue;
+    }
+    const changes: FieldChange[] = [];
+    for (const [k, label] of NUM_FIELDS) {
+      const a = Number(old[k]), b = Number(c[k]);
+      if (a !== b) changes.push({ label, from: a, to: b, dir: b > a ? 1 : -1 });
+    }
+    for (const [k, label] of TEXT_FIELDS) {
+      const a = String(old[k] ?? ""), b = String(c[k] ?? "");
+      if (a !== b) changes.push({ label, from: a || "none", to: b || "none", dir: 0 });
+    }
+    if (changes.length) changed.push({ ...brief(c), changes });
+  }
+  const why = new Map((await db.select().from(departures)).map((d) => [d.code, d]));
+  const gone: GoneCard[] = [...before.values()]
+    .filter((c) => !now.has(c.code))
+    .map((c) => {
+      const d = why.get(c.code);
+      return { ...brief(c), departure: d ? { reason: d.reason, note: d.note, updatedAt: d.updatedAt } : null };
+    });
+  added.sort((a, b) => a.number - b.number);
+  return { latest, previous, added, gone, changed };
+}
+
+const REASONS: DepartureReason[] = ["traded", "burned", "gifted", "unknown"];
+
+/** Save (or clear, with reason null) why a card left the collection. */
+export async function saveDeparture(code: string, reason: DepartureReason | null, note = "") {
+  const db = await getDb();
+  if (!reason) {
+    await db.delete(departures).where(eq(departures.code, code));
     return;
   }
-  const [row] = await db.select().from(cards).where(eq(cards.code, code));
-  if (!row) throw new Error(`Unknown card ${code}`);
-  const card = JSON.parse(row.data) as Card;
-  const fav = await loadFavorites();
-  const scored = scoreCard(card, rules, favoriteReasons(fav.cards.has(code), fav.series.has(normalize(card.series))));
-  const version = await ensureRulesRow();
-  const values = {
-    code,
-    choice,
-    note,
-    decidedAt: Date.now(),
-    rulesVersion: version,
-    bucketAtDecision: scored.bucket,
-    scoreAtDecision: scored.score,
-  };
-  await db.insert(decisions).values(values).onConflictDoUpdate({ target: decisions.code, set: values });
+  if (!REASONS.includes(reason)) throw new Error("Unknown reason.");
+  const values = { code, reason, note: note.slice(0, 500), updatedAt: Date.now() };
+  await db.insert(departures).values(values).onConflictDoUpdate({ target: departures.code, set: values });
+}
+
+/** Every import, oldest first, for the stats page. */
+export async function loadHistory() {
+  const db = await getDb();
+  return db.select().from(snapshots).orderBy(snapshots.id);
 }

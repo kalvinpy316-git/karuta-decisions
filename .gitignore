@@ -48,3 +48,6 @@ next-env.d.ts
 !/cache/images/.gitkeep
 *.sqlite
 *.db
+
+# laptop package (npm run laptop:pack)
+/laptop-package/

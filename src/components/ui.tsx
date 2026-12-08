@@ -1,11 +1,76 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import type { Choice } from "@/lib/collection";
 import type { Bucket } from "@/lib/scoring";
 import { Icon } from "./icons";
 import { sfx } from "@/lib/sfx";
+import { effortGrade, isGrade, isWorker } from "@/lib/workers";
 
 export const fmt = (n: number) => n.toLocaleString("en-US");
+
+/** A worker letter grade, colour-coded: S shines gold, A green, B blue, C lilac, D orange, F red. */
+export function Grade({ g, className = "" }: { g: string; className?: string }) {
+  const v = (g || "").trim().toUpperCase();
+  const cls = isGrade(v) ? `grade-${v}` : "grade-none";
+  return (
+    <span className={`grade ${cls} ${className}`} title={v ? `Grade ${v}` : "No grade"}>
+      {v || "—"}
+    </span>
+  );
+}
+
+/** Worker effort number, coloured by its tier (src/rules.ts effortTiers). */
+export function Effort({ value, className = "" }: { value: number; className?: string }) {
+  const g = effortGrade(value);
+  return (
+    <span className={`grade grade-${g} tabular-nums ${className}`} title={`Effort ${value} · tier ${g}`}>
+      {value}
+    </span>
+  );
+}
+
+/** Tag for a card good enough to work (effort ≥ rules.workerEffortAtLeast), tinted by tier. */
+export function WorkerTag({ effort, quiet }: { effort: number; quiet?: boolean }) {
+  if (!isWorker(effort)) return null;
+  const g = effortGrade(effort);
+  const tint: Record<string, string> = {
+    S: "border-amber-300/50 bg-amber-300/10",
+    A: "border-keep/40 bg-keep/10",
+    B: "border-use/40 bg-use/10",
+  };
+  return (
+    <span
+      title={`Potential worker: effort ${effort} (tier ${g}). See the Workers tab.`}
+      className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-px font-mono text-[10px] uppercase tracking-wider ${tint[g] ?? "border-white/10"}`}
+    >
+      <span className="text-slate-300">worker</span>
+      <Grade g={g} className={quiet ? "quiet" : ""} />
+    </span>
+  );
+}
+
+/** Series name; gold when the series is a favorite. */
+/** Link to a series' own page (works for names with slashes, like Fate/Grand Order). */
+export const seriesHref = (series: string) => `/series?name=${encodeURIComponent(series)}`;
+
+/** A series name that opens the series page when clicked. */
+export function SeriesName({ series, favorite, className = "" }: { series: string; favorite: boolean; className?: string }) {
+  return (
+    <Link
+      href={seriesHref(series)}
+      onClick={(e) => {
+        e.stopPropagation();
+        sfx.tick();
+      }}
+      onDoubleClick={(e) => e.stopPropagation()}
+      className={`decoration-white/30 underline-offset-2 hover:underline ${favorite ? "series-gold" : ""} ${className}`}
+      title={`${series}${favorite ? " · favorite series" : ""} (open series)`}
+    >
+      {series}
+    </Link>
+  );
+}
 
 const BUCKET: Record<Bucket, { label: string; dot: string; text: string }> = {
   keep: { label: "Keep", dot: "bg-keep shadow-[0_0_8px_var(--color-keep)]", text: "text-keep" },
@@ -63,22 +128,26 @@ export function PageHeader({
 const CHOICE: Record<Choice, { label: string; key: string; on: string }> = {
   keep: { label: "Keep", key: "K", on: "bg-keep/90 text-slate-950 shadow-[0_0_18px_-4px_var(--color-keep),inset_0_1px_0_rgba(255,255,255,.5)]" },
   use: { label: "Use", key: "U", on: "bg-use/90 text-slate-950 shadow-[0_0_18px_-4px_var(--color-use),inset_0_1px_0_rgba(255,255,255,.5)]" },
+  trade: { label: "Trade", key: "T", on: "bg-trade/90 text-slate-950 shadow-[0_0_18px_-4px_var(--color-trade),inset_0_1px_0_rgba(255,255,255,.5)]" },
   burn: { label: "Burn", key: "B", on: "bg-burn/90 text-slate-950 shadow-[0_0_18px_-4px_var(--color-burn),inset_0_1px_0_rgba(255,255,255,.5)]" },
 };
 
-/** Tactile segmented Keep / Use / Burn. Clicking the active choice clears it. */
+/** Tactile segmented Keep / Use / Trade / Burn. Clicking the active choice clears it. */
 export function DecisionButtons({
   value,
   onChange,
   size = "sm",
   showKeys,
+  compact,
 }: {
   value: Choice | null;
   onChange: (c: Choice | null) => void;
   size?: "sm" | "lg";
   showKeys?: boolean;
+  /** One letter per button (K U T B), for narrow windows. */
+  compact?: boolean;
 }) {
-  const pad = size === "lg" ? "h-11 min-w-24 px-5 text-sm" : "h-7 px-2.5 text-xs";
+  const pad = size === "lg" ? "h-11 min-w-24 px-5 text-sm" : compact ? "h-7 w-7 text-xs" : "h-7 px-2.5 text-xs";
   return (
     <div className="inline-flex gap-1 rounded-full border border-white/[0.08] bg-black/30 p-1 shadow-[inset_0_2px_6px_rgba(0,0,0,.5)]">
       {(Object.keys(CHOICE) as Choice[]).map((c) => (
@@ -91,7 +160,7 @@ export function DecisionButtons({
             value === c ? CHOICE[c].on : "text-slate-400 hover:bg-white/[0.06] hover:text-white"
           }`}
         >
-          {CHOICE[c].label}
+          {compact ? CHOICE[c].key : CHOICE[c].label}
           {showKeys && <kbd className={value === c ? "border-black/20 bg-black/10 text-slate-900" : ""}>{CHOICE[c].key}</kbd>}
         </button>
       ))}
@@ -239,8 +308,30 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
   );
 }
 
-export function Stat({ label, value, tone }: { label: string; value: number; tone?: Bucket | "ice" }) {
+/** A number tile. With onClick it is a button (e.g. show those cards in the table); active outlines it. */
+export function Stat({ label, value, tone, onClick, active, hint }: { label: string; value: number; tone?: Bucket | "ice"; onClick?: () => void; active?: boolean; hint?: string }) {
   const color = tone === "ice" ? "text-ice" : tone ? BUCKET[tone].text : "text-white";
+  const body = (
+    <>
+      <p className="eyebrow flex items-center gap-1.5">
+        {tone && tone !== "ice" && <span className={`h-1.5 w-1.5 rounded-full ${BUCKET[tone].dot}`} />}
+        {label}
+        {onClick && <Icon name="chevron" size={11} className={`ml-auto transition-transform ${active ? "rotate-90 text-ice" : "opacity-0 group-hover/stat:opacity-100"}`} />}
+      </p>
+      <p className={`mt-1 text-[28px] font-semibold leading-none tabular-nums tracking-tight ${color}`}>{fmt(value)}</p>
+    </>
+  );
+  if (onClick)
+    return (
+      <button
+        type="button"
+        onClick={() => (sfx.tick(), onClick())}
+        title={hint}
+        className={`glass group/stat rounded-2xl px-4 py-3 text-left transition-colors hover:border-ice/40 ${active ? "border-ice/50! bg-ice/[0.05]" : ""}`}
+      >
+        {body}
+      </button>
+    );
   return (
     <div className="glass rounded-2xl px-4 py-3">
       <p className="eyebrow flex items-center gap-1.5">
@@ -249,5 +340,18 @@ export function Stat({ label, value, tone }: { label: string; value: number; ton
       </p>
       <p className={`mt-1 text-[28px] font-semibold leading-none tabular-nums tracking-tight ${color}`}>{fmt(value)}</p>
     </div>
+  );
+}
+
+/** Card quality (0–4) as stars. `size` is the star height in px. */
+export function Stars({ q, size = 12, className = "" }: { q: number; size?: number; className?: string }) {
+  return (
+    <span className={`inline-flex gap-px align-middle ${className}`} title={`Quality ${q} of 4`} aria-label={`Quality ${q} of 4`}>
+      {[1, 2, 3, 4].map((n) => (
+        <svg key={n} viewBox="0 0 20 20" width={size} height={size} className={n <= q ? "text-amber-300 drop-shadow-[0_0_4px_rgba(252,211,77,.55)]" : "text-white/[0.12]"} aria-hidden>
+          <path fill="currentColor" d="M10 1.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L10 14.9l-5.2 2.7 1-5.8L1.6 7.7l5.8-.8z" />
+        </svg>
+      ))}
+    </span>
   );
 }

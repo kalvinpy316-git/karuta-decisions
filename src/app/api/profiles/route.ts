@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createProfile, deleteProfile, listProfiles, profileCardCount, renameProfile, switchProfile } from "@/lib/db";
+import { createProfile, deleteProfile, listProfiles, profileCardCount, profileLastImport, renameProfile, switchProfile } from "@/lib/db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,7 +9,7 @@ export async function GET() {
   const { profiles, active } = await listProfiles();
   return NextResponse.json({
     active,
-    profiles: await Promise.all(profiles.map(async (p) => ({ id: p.id, name: p.name, createdAt: p.createdAt, cards: await profileCardCount(p) }))),
+    profiles: await Promise.all(profiles.map(async (p) => ({ id: p.id, name: p.name, createdAt: p.createdAt, cards: await profileCardCount(p), lastImportAt: await profileLastImport(p) }))),
   });
 }
 

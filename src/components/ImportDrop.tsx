@@ -2,10 +2,14 @@
 import { useRef, useState } from "react";
 import { Icon } from "./icons";
 import { sfx } from "@/lib/sfx";
+import { KSHEET_COOLDOWN_MS, fmtLeft, importCooldownLeft, useNow, useProfiles } from "./useProfiles";
 
 /** The one primary action, so it gets the aurora glow border. */
 export function ImportDrop({ onImported, compact }: { onImported: () => void; compact?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
+  const { refresh: refreshProfiles, active } = useProfiles();
+  const now = useNow(1000);
+  const left = importCooldownLeft(active?.lastImportAt ?? null, now);
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string; warnings?: string[] } | null>(null);
@@ -29,6 +33,7 @@ export function ImportDrop({ onImported, compact }: { onImported: () => void; co
           warnings: body.warnings,
         });
         onImported();
+        refreshProfiles();
       }
     } catch (e) {
       sfx.error();
@@ -70,6 +75,17 @@ export function ImportDrop({ onImported, compact }: { onImported: () => void; co
           </p>
           <p className="mt-0.5 text-xs text-slate-400">{compact ? "Drop the CSV or click" : "or click to choose it · stays on this PC · saved as a dated snapshot"}</p>
         </div>
+        {active?.lastImportAt != null && (
+          <div
+            className={`${compact ? "ml-auto border-l border-white/10 pl-4 text-right" : "mt-2"}`}
+            title={left ? `Karuta allows one ksheet every 24 hours. Next: ${new Date(active.lastImportAt + KSHEET_COOLDOWN_MS).toLocaleString()}` : undefined}
+          >
+            <p className="eyebrow">{left ? "Next ksheet in" : "ksheet"}</p>
+            <p className={`mt-0.5 whitespace-nowrap font-mono text-lg font-semibold tabular-nums leading-none ${left ? "text-white" : "text-emerald-300"}`}>
+              {left ? fmtLeft(left) : "Ready now"}
+            </p>
+          </div>
+        )}
         <input
           ref={input}
           type="file"
