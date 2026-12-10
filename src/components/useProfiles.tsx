@@ -9,6 +9,14 @@ export interface ProfileInfo {
   cards: number;
   /** When the newest ksheet was imported (ms), or null. */
   lastImportAt: number | null;
+  look: ProfileLook;
+}
+
+/** Picture and banner (image URLs; GIFs welcome). */
+export interface ProfileLook {
+  avatar: string | null;
+  banner: string | null;
+  bannerY: number;
 }
 
 interface Ctx {
@@ -16,14 +24,18 @@ interface Ctx {
   active: ProfileInfo | null;
   refresh: () => Promise<void>;
   /** Returns an error message, or null when it worked. */
-  act: (body: { action: "create" | "switch" | "rename" | "delete"; id?: string; name?: string }) => Promise<string | null>;
+  act: (body: { action: "create" | "switch" | "rename" | "delete" | "look"; id?: string; name?: string; look?: Partial<ProfileLook> }) => Promise<string | null>;
+  /** The full-screen "who is playing?" profile picker. */
+  pickerOpen: boolean;
+  setPickerOpen: (v: boolean) => void;
 }
 
-const ProfilesContext = createContext<Ctx>({ profiles: [], active: null, refresh: async () => {}, act: async () => null });
+const ProfilesContext = createContext<Ctx>({ profiles: [], active: null, refresh: async () => {}, act: async () => null, pickerOpen: false, setPickerOpen: () => {} });
 
 export function ProfilesProvider({ children }: { children: React.ReactNode }) {
   const [profiles, setProfiles] = useState<ProfileInfo[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     const res = await fetch("/api/profiles", { cache: "no-store" });
@@ -45,7 +57,7 @@ export function ProfilesProvider({ children }: { children: React.ReactNode }) {
         sfx.error();
         return out.error ?? "That didn't work.";
       }
-      sfx.success();
+      if (body.action !== "look") sfx.success();
       // Switching or creating changes every screen's data: start fresh on the Cards page.
       if (body.action === "switch" || body.action === "create") {
         setTimeout(() => (window.location.href = "/"), 250);
@@ -57,14 +69,32 @@ export function ProfilesProvider({ children }: { children: React.ReactNode }) {
     [refresh],
   );
 
-  const value = useMemo(() => ({ profiles, active: profiles.find((p) => p.id === activeId) ?? null, refresh, act }), [profiles, activeId, refresh, act]);
+  const value = useMemo(
+    () => ({ profiles, active: profiles.find((p) => p.id === activeId) ?? null, refresh, act, pickerOpen, setPickerOpen }),
+    [profiles, activeId, refresh, act, pickerOpen],
+  );
   return <ProfilesContext.Provider value={value}>{children}</ProfilesContext.Provider>;
 }
 
 export const useProfiles = () => useContext(ProfilesContext);
 
-/** Round avatar with initials, coloured from the name. */
-export function Avatar({ name, size = 32 }: { name: string; size?: number }) {
+/** Round avatar: the profile picture (GIFs play), or initials coloured from the name. */
+export function Avatar({ name, size = 32, src, className = "" }: { name: string; size?: number; src?: string | null; className?: string }) {
+  const [broken, setBroken] = useState<string | null>(null);
+  if (src && broken !== src)
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- user-picked image or GIF, shown as is
+      <img
+        src={src}
+        alt={name}
+        width={size}
+        height={size}
+        draggable={false}
+        onError={() => setBroken(src)}
+        className={`shrink-0 rounded-full object-cover ring-1 ring-white/15 ${className}`}
+        style={{ width: size, height: size }}
+      />
+    );
   const hue = [...name].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 11);
   const initials = name
     .split(/[\s_.-]+/)
@@ -74,7 +104,7 @@ export function Avatar({ name, size = 32 }: { name: string; size?: number }) {
     .join("");
   return (
     <span
-      className="grid shrink-0 place-items-center rounded-full font-semibold text-white ring-1 ring-white/15"
+      className={`grid shrink-0 place-items-center rounded-full font-semibold text-white ring-1 ring-white/15 ${className}`}
       style={{
         width: size,
         height: size,

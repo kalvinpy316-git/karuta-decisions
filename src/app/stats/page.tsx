@@ -1,8 +1,12 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { PageHeader, Stat, fmt, seriesHref } from "@/components/ui";
+import { Stat, fmt, seriesHref } from "@/components/ui";
 import { useCollection } from "@/components/useCollection";
+import { Avatar, ImportTimer, useProfiles } from "@/components/useProfiles";
+import { EditProfile, ProfileBanner } from "@/components/ProfilePicker";
+import { Icon } from "@/components/icons";
+import { sfx } from "@/lib/sfx";
 
 interface Snap {
   id: number;
@@ -59,7 +63,7 @@ export default function StatsPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader eyebrow={`Stats · snapshot ${String(data.snapshot.id).padStart(2, "0")}`} title="Your" accent="collection" subtitle="Counts from the latest import. Hover a bar for its exact value." />
+      <ProfileHeader cards={s.total} series={s.seriesCount} decided={decided} snapshot={data.snapshot.id} dec={s.dec} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Cards" value={s.total} tone="ice" />
         <Stat label="Series" value={s.seriesCount} />
@@ -199,3 +203,72 @@ function Columns({ items }: { items: { key: number; label: string; value: number
 }
 
 const pct = (n: number, total: number) => `${Math.round((n / Math.max(1, total)) * 100)}%`;
+
+/** Profile card at the top of Stats: banner, picture, name, and a few headline numbers. GIFs welcome. */
+function ProfileHeader({ cards, series, decided, snapshot, dec }: { cards: number; series: number; decided: number; snapshot: number; dec: Record<"keep" | "use" | "trade" | "burn" | "none", number> }) {
+  const { active, setPickerOpen } = useProfiles();
+  const [editing, setEditing] = useState(false);
+  if (!active) return <div className="glass h-72 animate-pulse rounded-3xl" />;
+  const since = new Date(active.createdAt).toLocaleDateString([], { month: "long", year: "numeric" });
+  return (
+    <section className="glass overflow-hidden rounded-3xl">
+      <div className="group relative h-52 w-full overflow-hidden">
+        <ProfileBanner look={active.look} name={active.name} />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
+        <button
+          type="button"
+          onClick={() => (sfx.tick(), setEditing(true))}
+          className="absolute right-4 top-4 inline-flex h-8 items-center gap-1.5 rounded-full bg-black/45 px-3 text-xs text-white opacity-0 backdrop-blur transition-opacity hover:bg-black/65 group-hover:opacity-100"
+        >
+          <Icon name="image" size={14} /> Change banner
+        </button>
+      </div>
+      <div className="flex flex-wrap items-end gap-5 px-7 pb-6">
+        <button type="button" onClick={() => (sfx.tick(), setEditing(true))} className="group relative -mt-16 rounded-full ring-[5px] ring-[var(--color-ink)]" title="Change picture">
+          <Avatar name={active.name} src={active.look.avatar} size={128} />
+          <span className="absolute inset-0 grid place-items-center rounded-full bg-black/0 text-xs font-medium text-white opacity-0 transition group-hover:bg-black/50 group-hover:opacity-100">Change</span>
+        </button>
+        <div className="min-w-0 flex-1 pb-1">
+          <p className="eyebrow">Profile · snapshot {String(snapshot).padStart(2, "0")}</p>
+          <h1 className="mt-1 truncate text-3xl font-semibold tracking-tight text-white">{active.name}</h1>
+          <p className="mt-1 text-sm text-slate-400">
+            {fmt(cards)} cards · {fmt(series)} series · {fmt(decided)} decided · collecting since {since}
+          </p>
+        </div>
+        <div className="flex flex-col items-end gap-3 pb-1">
+          <div className="w-44">
+            <ImportTimer lastImportAt={active.lastImportAt} />
+          </div>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => (sfx.tick(), setEditing(true))} className="btn-glass inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-sm text-slate-200">
+              <Icon name="gear" size={14} /> Edit profile
+            </button>
+            <button type="button" onClick={() => (sfx.tick(), setPickerOpen(true))} className="btn-glass inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-sm text-slate-200">
+              <Icon name="swap" size={14} /> Switch
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2 border-t border-white/[0.06] px-7 py-3.5 text-xs">
+        {(
+          [
+            ["keep", "Keep", "text-keep border-keep/30 bg-keep/[0.07]"],
+            ["use", "Use", "text-use border-use/30 bg-use/[0.07]"],
+            ["trade", "Trade", "text-trade border-trade/30 bg-trade/[0.07]"],
+            ["burn", "Burn", "text-burn border-burn/30 bg-burn/[0.07]"],
+            ["none", "Undecided", "text-slate-300 border-white/10 bg-white/[0.03]"],
+          ] as const
+        ).map(([k, label, cls]) => (
+          <span key={k} className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 ${cls}`}>
+            {label} <span className="font-semibold tabular-nums">{fmt(dec[k])}</span>
+          </span>
+        ))}
+      </div>
+      {editing && (
+        <div className="fixed inset-0 z-[90] grid place-items-center bg-black/65 p-6 backdrop-blur-sm" onClick={(e) => e.target === e.currentTarget && setEditing(false)}>
+          <EditProfile p={active} isActive onClose={() => setEditing(false)} />
+        </div>
+      )}
+    </section>
+  );
+}

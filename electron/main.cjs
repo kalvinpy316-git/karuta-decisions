@@ -74,12 +74,18 @@ function build(onLine) {
   });
 }
 
-// The Next.js server runs in this process, so its /api/app route can call this to relaunch the app.
+// The Next.js server runs in this process, so its /api/app route can call these (relaunch, emoji panel).
 globalThis.__karutaDesktop = {
   restart: () => {
     quitting = true;
     app.relaunch();
     app.exit(0);
+  },
+  /** Open the system emoji picker (Windows: the Win + . panel). It types into whatever field has focus. */
+  emoji: () => {
+    if (!app.isEmojiPanelSupported()) return false;
+    app.showEmojiPanel();
+    return true;
   },
 };
 

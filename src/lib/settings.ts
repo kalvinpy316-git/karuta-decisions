@@ -20,7 +20,33 @@ export interface Settings {
   wikis: Record<string, string>;
   /** Show the Art review tab (Cards → Art review) for uploading real card images. */
   artReview: boolean;
+  /** Colour palette (see THEMES). */
+  theme: ThemeId;
+  /** Interface font (see FONTS). */
+  font: FontId;
+  /** Your own GIPHY API key, for GIF search when picking a profile picture or banner. */
+  giphyKey: string;
 }
+
+export const THEMES = [
+  { id: "midnight", label: "Midnight", hint: "Deep navy with ice blue (the original)", swatch: ["#060a12", "#9ccbff", "#ff6a2b"] },
+  { id: "lunar", label: "Lunar", hint: "Silvery violet moonlight", swatch: ["#0d0b16", "#c9b8ff", "#ff7ab6"] },
+  { id: "dark", label: "Dark", hint: "Neutral greys, no tint", swatch: ["#0b0b0c", "#e4e4e7", "#f97316"] },
+  { id: "light", label: "Light", hint: "Bright paper, dark text", swatch: ["#f3f5f9", "#2563eb", "#ea580c"] },
+  { id: "sakura", label: "Sakura", hint: "Plum night with cherry pink", swatch: ["#140a12", "#ffb3d1", "#ff5d8f"] },
+  { id: "forest", label: "Forest", hint: "Pine green with mint", swatch: ["#07110d", "#8ff0c4", "#f5b14a"] },
+] as const;
+export type ThemeId = (typeof THEMES)[number]["id"];
+
+export const FONTS = [
+  { id: "geist", label: "Geist", hint: "Clean and modern (the original)" },
+  { id: "inter", label: "Inter", hint: "Neutral and very readable" },
+  { id: "grotesk", label: "Space Grotesk", hint: "Techy, a little quirky" },
+  { id: "rounded", label: "Nunito", hint: "Soft and rounded" },
+  { id: "outfit", label: "Outfit", hint: "Geometric and friendly" },
+  { id: "mono", label: "Mono", hint: "Everything in monospace" },
+] as const;
+export type FontId = (typeof FONTS)[number]["id"];
 
 export const DEFAULT_SETTINGS: Settings = {
   contentWidth: 1600,
@@ -34,6 +60,9 @@ export const DEFAULT_SETTINGS: Settings = {
   pageSize: 100,
   wikis: {},
   artReview: true,
+  theme: "midnight",
+  font: "geist",
+  giphyKey: "",
 };
 
 export const PAGE_SIZES = [25, 50, 100, 200];
@@ -66,6 +95,9 @@ export function sanitize(input: Partial<Record<keyof Settings, unknown>>): Setti
       .filter((a) => a.short && a.full)
       .slice(0, 200),
     artReview: typeof input.artReview === "boolean" ? input.artReview : d.artReview,
+    theme: THEMES.some((t) => t.id === input.theme) ? (input.theme as ThemeId) : d.theme,
+    font: FONTS.some((f) => f.id === input.font) ? (input.font as FontId) : d.font,
+    giphyKey: typeof input.giphyKey === "string" ? input.giphyKey.trim().replace(/[^A-Za-z0-9]/g, "").slice(0, 64) : d.giphyKey,
     pageSize: Math.round(clamp(input.pageSize, LIMITS.pageSize.min, LIMITS.pageSize.max, d.pageSize)),
     wikis: Object.fromEntries(
       Object.entries(wikis)

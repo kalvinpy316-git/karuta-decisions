@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Choice, CollectionView } from "@/lib/collection";
 import { sfx } from "@/lib/sfx";
 
@@ -114,7 +114,9 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
     [reload],
   );
 
-  return <CollectionContext.Provider value={{ data, error, reload, decide, decideMany, favorite }}>{children}</CollectionContext.Provider>;
+  // Stable value: screens re-render when the data changes, not whenever this provider does.
+  const value = useMemo(() => ({ data, error, reload, decide, decideMany, favorite }), [data, error, reload, decide, decideMany, favorite]);
+  return <CollectionContext.Provider value={value}>{children}</CollectionContext.Provider>;
 }
 
 export function useCollection(): Ctx {

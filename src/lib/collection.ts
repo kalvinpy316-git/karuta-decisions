@@ -1,7 +1,7 @@
 import { desc, eq, inArray, lt } from "drizzle-orm";
 import { getDb } from "./db";
 import { cards, decisions, departures, favorites, rules as rulesTable, snapshotCards, snapshots } from "./db/schema";
-import { normalize } from "./art/match";
+import { artKey, normalize } from "./art/match";
 import type { Card } from "./ksheet";
 import { rules } from "@/rules";
 import { rulesVersion, scoreCard, type Scored } from "./scoring";
@@ -138,6 +138,21 @@ export async function loadCollection(): Promise<CollectionView> {
   });
   view.sort((a, b) => b.score - a.score);
   return { ...base, snapshot: latest, snapshotCount, cards: view };
+}
+
+/** Art keys the active profile's latest snapshot uses (character art and card:CODE), or null with no snapshot. */
+export async function currentArtKeys(): Promise<Set<string> | null> {
+  const db = await getDb();
+  const [latest] = await db.select({ id: snapshots.id }).from(snapshots).orderBy(desc(snapshots.id)).limit(1);
+  if (!latest) return null;
+  const rows = await db.select({ code: snapshotCards.code, data: snapshotCards.data }).from(snapshotCards).where(eq(snapshotCards.snapshotId, latest.id));
+  const keys = new Set<string>();
+  for (const r of rows) {
+    const c = JSON.parse(r.data) as { character: string; series: string };
+    keys.add(artKey(c.character, c.series));
+    keys.add(`card:${r.code}`);
+  }
+  return keys;
 }
 
 export async function setDecision(code: string, choice: Choice | null, note: string) {

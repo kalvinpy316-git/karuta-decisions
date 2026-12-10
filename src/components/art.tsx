@@ -1,7 +1,8 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { artKey } from "@/lib/art/match";
 import { useCollection } from "./useCollection";
+import { useProfiles } from "./useProfiles";
 
 export type ArtStatus = "found" | "low" | "manual" | "none" | "error";
 export interface ArtInfo {
@@ -27,23 +28,39 @@ export function ArtProvider({ children }: { children: React.ReactNode }) {
   const [byKey, setByKey] = useState<Map<string, ArtInfo>>(new Map());
   const [pending, setPending] = useState<Set<string>>(new Set());
 
+  // Only replace state when something changed: a new Map re-renders every card image on screen,
+  // and while lookups run this polls every few seconds.
+  const sig = useRef("");
+  const pendingSig = useRef("");
   const refresh = useCallback(async () => {
     const res = await fetch("/api/art", { cache: "no-store" });
     if (!res.ok) return;
     const body = (await res.json()) as { art: ArtInfo[]; pending: string[] };
-    setByKey(new Map(body.art.map((a) => [a.key, a])));
-    setPending(new Set(body.pending));
+    const s = body.art.map((a) => `${a.key}|${a.status}|${a.updatedAt}|${a.hasFile ? 1 : 0}`).join("\n");
+    if (s !== sig.current) {
+      sig.current = s;
+      setByKey(new Map(body.art.map((a) => [a.key, a])));
+    }
+    const p = body.pending.join("\n");
+    if (p !== pendingSig.current) {
+      pendingSig.current = p;
+      setPending(new Set(body.pending));
+    }
   }, []);
 
-  // When the snapshot changes, queue lookups for cards that have no art yet.
+  // When the snapshot or profile changes: show the art we already have right away, and queue
+  // lookups for cards that have none yet (the server only sends art for this profile's cards).
   const snapId = data?.snapshot?.id;
+  const { active } = useProfiles();
+  const profileId = active?.id;
   useEffect(() => {
     if (!snapId) return;
+    void refresh();
     (async () => {
       await fetch("/api/art", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "resolve" }) });
       await refresh();
     })();
-  }, [snapId, refresh]);
+  }, [snapId, profileId, refresh]);
 
   useEffect(() => {
     if (!pending.size) return;
@@ -78,6 +95,7 @@ export function useArtProgress() {
 
 const SIZES = {
   xs: "w-9 rounded-md text-[11px]",
+  row: "w-12 rounded-lg text-sm",
   sm: "w-16 rounded-lg text-base",
   md: "w-40 rounded-2xl text-3xl",
   lg: "w-56 rounded-2xl text-4xl",
@@ -155,6 +173,7 @@ export function CardArt({
           src={src}
           alt={character}
           loading="lazy"
+          decoding="async"
           draggable={false}
           onError={() => setBroken(true)}
           onLoad={(e) => real && !isKarutaCanvas(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight) && setOddSrc(src)}
@@ -165,12 +184,12 @@ export function CardArt({
         <div className="grid h-full w-full place-items-center font-semibold tracking-tight text-white/80">{initials || "?"}</div>
       )}
       {loading && !show && <div className="absolute inset-0 animate-pulse bg-white/[0.06]" />}
-      {info?.status === "low" && !real && size !== "xs" && (
+      {info?.status === "low" && !real && size !== "xs" && size !== "row" && (
         <span title={`Possible match: ${info.matched ?? ""}. Open the card's details to check it.`} className="absolute right-1 top-1 rounded-full bg-review px-1.5 text-[10px] font-bold text-slate-950">
           ?
         </span>
       )}
-      {frame && !real && size !== "xs" && (
+      {frame && !real && size !== "xs" && size !== "row" && (
         <span className="absolute inset-x-1 bottom-1 truncate rounded-md bg-black/60 px-1.5 py-0.5 text-center font-mono text-[9px] uppercase tracking-wider text-violet-200">
           {frame}
         </span>

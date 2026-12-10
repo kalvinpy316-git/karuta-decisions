@@ -34,6 +34,8 @@ export type BucketFilter = "all" | Bucket | "trade";
 /** "compact" and "tight" are not columns: K U T B decision buttons, then narrower cells and no score bar. */
 const FIT_ORDER = ["reason", "obtained", "fights", "dropQuality", "code", "edition", "compact", "bucket", "number", "effort", "quality", "tight"];
 const FIT_STEPS = new Set(["compact", "tight"]);
+/** Last auto-fit per table variant, width and column choice (see the layout effect in CardTable). */
+const FIT_CACHE = new Map<string, string[]>();
 
 /** Small icons in the header and next to each value, so the numbers still read when you scroll. */
 const VALUE_ICON: Record<string, React.ReactNode> = {
@@ -95,18 +97,40 @@ export function CardTable({
     const ro = new ResizeObserver(() => {
       if (el.clientWidth !== width) {
         width = el.clientWidth;
+        seeded.current = false;
         setFitHidden([]); // start over at the new width; the layout effect hides again as needed
       }
     });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  useEffect(() => setFitHidden([]), [visibility]);
+  // A Columns change starts the fit over (not on mount: that would throw away the first fit and redo it).
+  const visKey = useMemo(() => JSON.stringify(visibility), [visibility]);
+  const prevVisKey = useRef(visKey);
+  useEffect(() => {
+    if (prevVisKey.current === visKey) return;
+    prevVisKey.current = visKey;
+    seeded.current = false;
+    setFitHidden([]);
+  }, [visKey]);
+  // Each hidden column costs a full table render, so the result is remembered per width: coming back
+  // to a tab at the same window size applies it in one step instead of measuring again.
+  const seeded = useRef(false);
   // No deps on purpose: re-check after every render (rows, page, data); it stops once the table fits.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (!el || el.scrollWidth <= el.clientWidth + 1) return;
+    if (!el) return;
+    const key = `${variant}|${el.clientWidth}|${visKey}`;
+    if (!seeded.current) {
+      seeded.current = true;
+      const known = FIT_CACHE.get(key);
+      if (known?.length && fitHidden.length === 0) return setFitHidden(known);
+    }
+    if (el.scrollWidth <= el.clientWidth + 1) {
+      FIT_CACHE.set(key, fitHidden);
+      return;
+    }
     const next = FIT_ORDER.find((id) => !fitHidden.includes(id) && (FIT_STEPS.has(id) || (visibility[id] !== false && table.getAllLeafColumns().some((c) => c.id === id))));
     if (next) setFitHidden((h) => [...h, next]);
   });
@@ -182,8 +206,8 @@ export function CardTable({
         cell: (i) => {
           const c = i.row.original;
           return (
-            <div className="flex min-w-52 items-center gap-3">
-              <CardArt code={c.code} character={c.character} series={c.series} frame={c.frame} size="xs" />
+            <div className="flex min-w-[24rem] items-center gap-4 pl-1">
+              <CardArt code={c.code} character={c.character} series={c.series} frame={c.frame} size="row" />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-medium text-white">{c.character}</span>
@@ -663,7 +687,7 @@ function BulkBar({
   };
   const btn = "rounded-full px-3 py-1 text-xs font-semibold disabled:opacity-40";
   return (
-    <div className="sticky top-10 z-20 flex flex-wrap items-center gap-2 border-b border-ice/20 bg-[#0b1424]/95 px-4 py-2 backdrop-blur">
+    <div className="sticky top-10 z-20 flex flex-wrap items-center gap-2 border-b border-ice/20 bg-(--t-panel)/[0.97] px-4 py-2">
       <span className="text-sm text-white">
         <span className="tabular-nums font-semibold">{fmt(cards.length)}</span> selected
       </span>

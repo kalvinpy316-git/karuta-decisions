@@ -10,6 +10,28 @@ import { useSettings } from "./useSettings";
 import { Avatar, ImportTimer, importCooldownLeft, useNow, useProfiles } from "./useProfiles";
 import { isInjured, isWorker } from "@/lib/workers";
 import { useTags } from "./useTags";
+import { ProfilePicker } from "./ProfilePicker";
+import { ChangeDot } from "./ui";
+import { tagLines } from "@/lib/tags";
+import { rules } from "@/rules";
+
+/** The snapshot id whose "What changed" page you last opened, per profile (this browser). */
+const seenKey = (profileId: string) => `seenChanges:${profileId}`;
+export function markChangesSeen(profileId: string, snapshotId: number) {
+  localStorage.setItem(seenKey(profileId), String(snapshotId));
+  window.dispatchEvent(new Event("changes-seen"));
+}
+function useUnseenChanges(profileId: string | undefined, snapshotId: number | undefined, anyNew: boolean) {
+  const [seen, setSeen] = useState<string | null>(null);
+  useEffect(() => {
+    if (!profileId) return;
+    const read = () => setSeen(localStorage.getItem(seenKey(profileId)));
+    read();
+    window.addEventListener("changes-seen", read);
+    return () => window.removeEventListener("changes-seen", read);
+  }, [profileId]);
+  return !!profileId && snapshotId !== undefined && anyNew && seen !== String(snapshotId);
+}
 
 /** Pages that live under one sidebar item, shown as tabs at the top of the page. */
 export const SECTIONS: Record<string, { href: string; label: string; icon: IconName }[]> = {
@@ -107,10 +129,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   const art = useArtProgress();
-  const { active: profile } = useProfiles();
+  const { active: profile, setPickerOpen } = useProfiles();
   const now = useNow();
   const queueCount = data?.cards.filter(inQueue).length ?? 0;
   const { store: tagStore } = useTags();
+  const unseenChanges = useUnseenChanges(profile?.id, data?.snapshot?.id, !!data?.cards.some((c) => c.isNew));
+  const tagsToPaste = (() => {
+    if (!data) return 0;
+    let n = 0;
+    for (const t of tagStore.tags) n += tagLines(tagStore, t.name, data.cards, rules.codesPerCommand, rules.codeSeparator).length;
+    return n;
+  })();
+  const dots: Record<string, string | null> = {
+    "/stats": unseenChanges ? "New ksheet: see what changed" : null,
+    "/tags": tagsToPaste ? `${tagsToPaste} k!tag line${tagsToPaste === 1 ? "" : "s"} to paste in Karuta` : null,
+  };
   const counts: Record<string, number> = {
     "/tags": tagStore.tags.length,
     "/favorites": data?.cards.filter((c) => c.favorite || c.favoriteSeries).length ?? 0,
@@ -164,8 +197,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   active ? "bg-white/[0.07] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "text-slate-400 hover:bg-white/[0.05] hover:text-slate-100"
                 }`}
               >
-                <span className="nav-icon inline-grid">
+                <span className="nav-icon relative inline-grid">
                   <Icon name={n.icon} className={`transition-colors ${active ? "text-ice" : ""}`} />
+                  <ChangeDot show={!!dots[n.href]} title={dots[n.href] ?? undefined} className="!-right-1 !-top-1 !h-2 !w-2" />
                 </span>
                 {open && <span className="nav-label whitespace-nowrap">{n.label}</span>}
                 {open && counts[n.href] !== undefined && <span className="ml-auto font-mono text-[10px] text-slate-500">{counts[n.href]}</span>}
@@ -186,16 +220,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <div className="space-y-3 px-3 pb-4">
           {profile && (
-            <Link
-              href="/settings"
-              onClick={() => sfx.tick()}
-              title={`Profile: ${profile.name} (switch in Settings)`}
-              className={`flex items-center gap-2.5 rounded-xl py-1.5 hover:bg-white/[0.04] ${open ? "px-2" : "justify-center"}`}
+            <button
+              type="button"
+              onClick={() => (sfx.tick(), setPickerOpen(true))}
+              title={`Profile: ${profile.name} (click to switch or edit)`}
+              className={`flex w-full items-center gap-2.5 rounded-xl py-1.5 text-left hover:bg-white/[0.04] ${open ? "px-2" : "justify-center"}`}
             >
               <span className="relative shrink-0">
-                <Avatar name={profile.name} size={30} />
+                <Avatar name={profile.name} src={profile.look?.avatar} size={30} />
                 {!open && importCooldownLeft(profile.lastImportAt, now) === 0 && (
-                  <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#060a12]" title="New ksheet ready" />
+                  <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-(--color-ink)" title="New ksheet ready" />
                 )}
               </span>
               {open && (
@@ -204,7 +238,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <ImportTimer lastImportAt={profile.lastImportAt} compact />
                 </span>
               )}
-            </Link>
+            </button>
           )}
           {open && data?.snapshot && (
             <div className="rounded-xl border border-white/[0.06] p-3">
@@ -252,11 +286,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               tabs={SECTIONS[section].filter((t) => t.href !== "/art" || settings.artReview)}
               path={path}
               badges={{ "/queue": { n: queueCount, tone: "bg-flame" }, "/workers/injured": { n: injured, tone: "bg-burn/80" } }}
+              dots={{ "/changes": unseenChanges ? "New since you last looked" : null }}
             />
           )}
           {children}
         </main>
       </div>
+      <ProfilePicker />
     </div>
   );
 }
@@ -300,7 +336,17 @@ function Logo() {
 }
 
 /** Tabs for pages grouped under one sidebar item (Cards: Table · Binder · Series · Decisions). */
-function SectionTabs({ tabs, path, badges }: { tabs: { href: string; label: string; icon: IconName }[]; path: string; badges: Record<string, { n: number; tone: string }> }) {
+function SectionTabs({
+  tabs,
+  path,
+  badges,
+  dots = {},
+}: {
+  tabs: { href: string; label: string; icon: IconName }[];
+  path: string;
+  badges: Record<string, { n: number; tone: string }>;
+  dots?: Record<string, string | null>;
+}) {
   return (
     <nav className="mb-4 flex flex-wrap gap-1 border-b border-white/[0.06] pb-2" aria-label="Section">
       {tabs.map((t) => {
@@ -316,6 +362,7 @@ function SectionTabs({ tabs, path, badges }: { tabs: { href: string; label: stri
             {t.label}
             {badges[t.href]?.n > 0 && <span className={`rounded-full px-1.5 text-[10px] font-semibold leading-4 text-white ${badges[t.href].tone}`}>{badges[t.href].n}</span>}
             {on && <span className="absolute inset-x-3 -bottom-2 h-[2px] rounded bg-ice shadow-[0_0_8px_var(--color-ice)]" />}
+            <ChangeDot show={!!dots[t.href]} title={dots[t.href] ?? undefined} />
           </Link>
         );
       })}

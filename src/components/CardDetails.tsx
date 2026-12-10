@@ -85,7 +85,7 @@ function Drawer({ code, list, onStep, onClose }: { code: string | null; list: st
         role="dialog"
         aria-label="Card details"
         style={{ width: settings.drawerWidth }}
-        className={`glass absolute inset-y-0 right-0 flex max-w-[94vw] flex-col rounded-none border-y-0 border-r-0 bg-[#080d18]/95 transition-transform duration-300 ease-out ${
+        className={`glass absolute inset-y-0 right-0 flex max-w-[94vw] flex-col rounded-none border-y-0 border-r-0 bg-(--t-panel)/95 transition-transform duration-300 ease-out ${
           shown ? "translate-x-0" : "translate-x-full"
         }`}
       >
@@ -373,7 +373,8 @@ function TagPicker({ code }: { code: string }) {
     );
   return (
     <label className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.08] bg-black/30 pl-3 pr-1 text-xs text-slate-300 focus-within:border-ice/50" title="App tag (Tags tab)">
-      <span className="text-sm leading-none">{cur?.emoji || <Icon name="tag" size={13} />}</span>
+      {/* The selected option already shows the tag's emoji; the icon only stands in when there's no tag. */}
+      {!cur && <Icon name="tag" size={13} className="text-slate-500" />}
       <select
         value={cur?.name ?? ""}
         onChange={(e) => {

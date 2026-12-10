@@ -4,6 +4,8 @@ import { PageHeader, Stat, fmt } from "@/components/ui";
 import { useCollection } from "@/components/useCollection";
 import { useCardDetails } from "@/components/CardDetails";
 import { CardArt } from "@/components/art";
+import { markChangesSeen } from "@/components/AppShell";
+import { useProfiles } from "@/components/useProfiles";
 import type { ChangeCard, ChangesView, Choice, DepartureReason, GoneCard } from "@/lib/collection";
 
 const CHOICE_TEXT: Record<Choice, string> = { keep: "text-keep", use: "text-use", trade: "text-trade", burn: "text-burn" };
@@ -22,6 +24,11 @@ export default function ChangesPage() {
   const [error, setError] = useState<string | null>(null);
   const { open } = useCardDetails();
   const snapId = collection?.snapshot?.id;
+  const { active } = useProfiles();
+  // Opening this page clears the "something changed" dots.
+  useEffect(() => {
+    if (active?.id && snapId !== undefined) markChangesSeen(active.id, snapId);
+  }, [active?.id, snapId]);
 
   // Re-load whenever a new snapshot is imported.
   useEffect(() => {

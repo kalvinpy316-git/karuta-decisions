@@ -28,6 +28,15 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => configureSfx({ on: settings.sfxOn, volume: settings.sfxVolume }), [settings.sfxOn, settings.sfxVolume]);
 
+  // Palette and font live on <html>; remembered in this browser too so the next load starts with them.
+  useEffect(() => {
+    if (!loaded) return;
+    const el = document.documentElement;
+    el.dataset.theme = settings.theme;
+    el.dataset.font = settings.font;
+    localStorage.setItem("karutaLook", JSON.stringify({ theme: settings.theme, font: settings.font }));
+  }, [loaded, settings.theme, settings.font]);
+
   // Apply at once; save after a short pause so dragging a slider doesn't send a request per pixel.
   const update = useCallback((patch: Partial<Settings>) => {
     setSettings((s) => sanitize({ ...s, ...patch }));

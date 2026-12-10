@@ -36,6 +36,16 @@ export function cleanEmoji(s: string) {
   return seg ?? "";
 }
 
+/** The newest emoji in the field: what the user just picked, wherever the caret was. */
+export function lastEmoji(s: string) {
+  const t = s.trim();
+  if (!t) return "";
+  const custom = t.match(/<a?:\w+:\d+>$/);
+  if (custom) return custom[0];
+  const segs = typeof Intl !== "undefined" && "Segmenter" in Intl ? [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(t)].map((x) => x.segment) : [...t];
+  return segs.filter((g) => g.trim()).at(-1) ?? "";
+}
+
 export const tagCreateLine = (t: AppTag) => `k!tagcreate ${t.name} ${t.emoji}`.trim();
 
 /** k!tag lines for every card with this tag in the app, skipping cards the ksheet already shows with it. */

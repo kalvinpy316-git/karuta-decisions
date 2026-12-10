@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { useCollection } from "@/components/useCollection";
-import { CopyButton, PageHeader, Stars, fmt } from "@/components/ui";
+import { CopyButton, CopyLines, PageHeader, Stars, fmt } from "@/components/ui";
 import { aiReviewText, burnCommands, burnPlan, burnTagCommands, tagCommands, tradeCodes } from "@/lib/exports";
 import { rules } from "@/rules";
 
@@ -51,16 +51,16 @@ export default function ExportPage() {
       >
         {out.tags.length || out.burnTags.length ? (
           <div className="space-y-3">
-            {out.tags.length > 0 && <Pre text={out.tags.join("\n")} />}
+            {out.tags.length > 0 && <CopyLines lines={out.tags} />}
             {out.burnTags.length > 0 && (
               <div>
                 <div className="mb-1.5 flex items-center justify-between">
                   <p className="text-xs text-slate-400">
                     Burn tag · mark the cards in Discord before you burn them (tags can be removed again)
                   </p>
-                  <CopyButton text={out.burnTags.join("\n")} />
+                  <CopyButton text={out.burnTags.join("\n")} label="Copy all" />
                 </div>
-                <Pre text={out.burnTags.join("\n")} />
+                <CopyLines lines={out.burnTags} />
               </div>
             )}
           </div>
@@ -114,7 +114,7 @@ export default function ExportPage() {
               <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="h-4 w-4 accent-[#ff6b81]" />
               I want to burn these {out.plan.burn.length} cards (about {fmt(out.burnTotal)} burn value). Burning can&apos;t be undone.
             </label>
-            {confirmed && <Pre text={out.burns.join("\n")} />}
+            {confirmed && <CopyLines lines={out.burns} />}
           </>
         ) : (
           <Empty>No cards marked Burn yet.</Empty>

@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Choice } from "@/lib/collection";
 import type { Bucket } from "@/lib/scoring";
 import { Icon } from "./icons";
@@ -354,4 +354,70 @@ export function Stars({ q, size = 12, className = "" }: { q: number; size?: numb
       ))}
     </span>
   );
+}
+
+/**
+ * Commands one per line, each with its own copy button. A copied line is marked done (until the text changes),
+ * so you can work down the list pasting one message at a time.
+ */
+export function CopyLines({ lines, className = "", maxHeight = 320 }: { lines: string[]; className?: string; maxHeight?: number }) {
+  const [done, setDone] = useState<Set<number>>(new Set());
+  const [flash, setFlash] = useState<number | null>(null);
+  const key = lines.join("\n");
+  useEffect(() => setDone(new Set()), [key]);
+  if (!lines.length) return null;
+  const copy = async (i: number) => {
+    await navigator.clipboard.writeText(lines[i]);
+    sfx.copy();
+    setDone((d) => new Set(d).add(i));
+    setFlash(i);
+    setTimeout(() => setFlash((f) => (f === i ? null : f)), 900);
+  };
+  return (
+    <div className={`overflow-auto rounded-xl border border-white/[0.06] bg-black/40 p-1.5 ${className}`} style={{ maxHeight }}>
+      <ol className="space-y-0.5">
+        {lines.map((l, i) => (
+          <li key={i} className={`group/line flex items-center gap-2 rounded-lg px-2 py-1 transition-colors hover:bg-white/[0.04] ${done.has(i) ? "opacity-55" : ""}`}>
+            <span className="w-5 shrink-0 text-right font-mono text-[10px] tabular-nums text-slate-600">{i + 1}</span>
+            <code className={`min-w-0 flex-1 truncate font-mono text-xs leading-relaxed text-slate-300 ${done.has(i) ? "line-through decoration-slate-600" : ""}`} title={l}>
+              {l}
+            </code>
+            <button
+              type="button"
+              onClick={() => copy(i)}
+              title="Copy this line"
+              aria-label={`Copy line ${i + 1}`}
+              className={`grid h-7 shrink-0 place-items-center rounded-full px-2 text-[11px] font-semibold transition-all ${
+                flash === i ? "bg-keep/90 text-slate-950" : done.has(i) ? "text-keep hover:bg-white/[0.06]" : "btn-glass text-slate-200"
+              }`}
+            >
+              {flash === i ? <Icon name="check" size={14} /> : done.has(i) ? <Icon name="check" size={14} /> : <span className="inline-flex items-center gap-1"><Icon name="copy" size={12} />Copy</span>}
+            </button>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/** A small glowing dot for the top-right corner of a pill or icon: "something here changed". Parent needs `relative`. */
+export function ChangeDot({ show = true, title, className = "" }: { show?: boolean; title?: string; className?: string }) {
+  if (!show) return null;
+  return <span title={title} aria-label={title ?? "Changed"} className={`change-dot pointer-events-none absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full ${className}`} />;
+}
+
+/** A small preference kept in this browser (view mode, sort order). */
+export function useLocalPref<T extends string>(key: string, fallback: T): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(fallback);
+  useEffect(() => {
+    const s = localStorage.getItem(key);
+    if (s) setV(s as T);
+  }, [key]);
+  return [
+    v,
+    (next: T) => {
+      setV(next);
+      localStorage.setItem(key, next);
+    },
+  ];
 }

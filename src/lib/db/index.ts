@@ -147,6 +147,7 @@ export async function deleteProfile(id: string) {
     conns.delete(file);
   }
   await (await appClient()).execute({ sql: "DELETE FROM profiles WHERE id = ?", args: [id] });
+  await (await appClient()).execute({ sql: "DELETE FROM meta WHERE key = ?", args: [`look:${id}`] });
   removeDbFiles(file); // Windows may still hold the file; cleanOrphans() finishes the job on the next start
 }
 
@@ -184,4 +185,44 @@ export async function profileLastImport(p: Profile): Promise<number | null> {
   const c = (await open(profilePath(p))).client;
   const { rows } = await c.execute("SELECT imported_at FROM snapshots ORDER BY id DESC LIMIT 1");
   return rows.length ? Number(rows[0].imported_at) : null;
+}
+
+/** A profile's picture and banner: image URLs (uploads are /api/media?f=…, GIFs can be any https link). */
+export interface ProfileLook {
+  avatar: string | null;
+  banner: string | null;
+  /** Vertical focus of the banner image, 0–100 (%). */
+  bannerY: number;
+}
+export const EMPTY_LOOK: ProfileLook = { avatar: null, banner: null, bannerY: 50 };
+
+const cleanUrl = (v: unknown) => {
+  if (typeof v !== "string" || !v.trim()) return null;
+  const s = v.trim().slice(0, 2000);
+  return /^https:\/\/[^\s"'<>]+$/i.test(s) || /^\/api\/media\?f=[a-f0-9]{16}\.(gif|png|jpg|webp|avif)$/.test(s) ? s : null;
+};
+
+export async function getProfileLook(id: string): Promise<ProfileLook> {
+  const { rows } = await (await appClient()).execute({ sql: "SELECT value FROM meta WHERE key = ?", args: [`look:${id}`] });
+  if (!rows.length) return EMPTY_LOOK;
+  try {
+    const v = JSON.parse(String(rows[0].value)) as Partial<ProfileLook>;
+    return { avatar: cleanUrl(v.avatar), banner: cleanUrl(v.banner), bannerY: typeof v.bannerY === "number" ? Math.min(100, Math.max(0, v.bannerY)) : 50 };
+  } catch {
+    return EMPTY_LOOK;
+  }
+}
+
+export async function setProfileLook(id: string, patch: Partial<ProfileLook>) {
+  const { profiles } = await listProfiles();
+  if (!profiles.some((p) => p.id === id)) throw new Error("No such profile.");
+  const cur = await getProfileLook(id);
+  const next: ProfileLook = {
+    avatar: "avatar" in patch ? cleanUrl(patch.avatar) : cur.avatar,
+    banner: "banner" in patch ? cleanUrl(patch.banner) : cur.banner,
+    bannerY: typeof patch.bannerY === "number" ? Math.min(100, Math.max(0, Math.round(patch.bannerY))) : cur.bannerY,
+  };
+  if (("avatar" in patch && patch.avatar && !next.avatar) || ("banner" in patch && patch.banner && !next.banner)) throw new Error("Use an https link to an image, or upload a file.");
+  await (await appClient()).execute({ sql: "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", args: [`look:${id}`, JSON.stringify(next)] });
+  return next;
 }

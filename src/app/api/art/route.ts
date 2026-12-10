@@ -2,17 +2,22 @@ import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { cards } from "@/lib/db/schema";
-import { loadCollection } from "@/lib/collection";
+import { currentArtKeys, loadCollection } from "@/lib/collection";
 import { artCoverage, clearCardImage, confirmSuggestion, setCardImage, enqueueMissing, listArt, pendingKeys, resetArt, retryWithFandom, setManual, setNone } from "@/lib/art/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Art status for every character + series, plus what is still being looked up. */
+/**
+ * Art status for the active profile's cards (their characters plus any card's own image), and what is
+ * still being looked up. The art table is shared by every profile, so sending all of it was ~10× too much.
+ */
 export async function GET() {
-  const rows = await listArt();
+  const [rows, keys] = await Promise.all([listArt(), currentArtKeys()]);
   return NextResponse.json({
-    art: rows.map(({ key, status, file, matched, confidence, updatedAt }) => ({ key, status, hasFile: !!file, matched, confidence, updatedAt })),
+    art: rows
+      .filter((r) => !keys || keys.has(r.key))
+      .map(({ key, status, file, matched, confidence, updatedAt }) => ({ key, status, hasFile: !!file, matched, confidence, updatedAt })),
     pending: pendingKeys(),
   });
 }

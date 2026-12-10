@@ -186,7 +186,7 @@ export default function QueuePage() {
           >
             {stamped && (
               <span
-                className={`stamp pointer-events-none absolute left-1/2 top-[42%] z-10 rounded-2xl border-[5px] bg-[#060a12]/70 px-8 py-2 text-5xl font-black uppercase tracking-[0.2em] backdrop-blur-sm ${STAMP[stamped]}`}
+                className={`stamp pointer-events-none absolute left-1/2 top-[42%] z-10 rounded-2xl border-[5px] bg-(--color-ink)/70 px-8 py-2 text-5xl font-black uppercase tracking-[0.2em] backdrop-blur-sm ${STAMP[stamped]}`}
               >
                 {stamped}
               </span>
@@ -289,7 +289,7 @@ export default function QueuePage() {
                       opacity: i === 0 ? 0.95 : Math.max(0.55, 0.85 - i * 0.04),
                       filter: i === 0 ? undefined : `brightness(${Math.max(0.55, 0.85 - i * 0.05)})`,
                     }}
-                    className="deck-card deck-enter group absolute bottom-0 rounded-2xl border border-white/[0.09] bg-[#0b1322] p-3 text-left shadow-[-10px_0_24px_-12px_rgba(0,0,0,.9)]"
+                    className="deck-card deck-enter group absolute bottom-0 rounded-2xl border border-white/[0.09] bg-(--t-panel) p-3 text-left shadow-[-10px_0_24px_-12px_rgba(0,0,0,.9)]"
                   >
                     <div className="relative mb-2">
                       <CardArt code={c.code} character={c.character} series={c.series} size="sm" className="w-full!" />
