@@ -90,6 +90,8 @@ export interface Searchable {
 export interface SearchIndex {
   words: string[];
   joined: string;
+  /** The text with no spaces, so "hells paradise" finds "Hell's Paradise" (the apostrophe splits "hell s"). */
+  flat: string;
   short: Set<string>; // acronyms and abbreviations, compared whole
 }
 
@@ -105,7 +107,7 @@ export function buildIndex(c: Searchable, custom: { short: string; full: string 
     const full = normalize(a.full);
     if (full && (series.includes(full) || character.includes(full))) short.add(compact(a.short));
   }
-  return { words, joined: words.join(" "), short };
+  return { words, joined: words.join(" "), flat: words.join(""), short };
 }
 
 /** Every query word must match something, in any order: a word prefix, part of the text, or an abbreviation. */
@@ -114,6 +116,7 @@ export function matches(index: SearchIndex, query: string): boolean {
   if (!q) return true;
   const compactQ = q.replace(/ /g, "");
   if (index.short.has(compactQ)) return true; // "jjba", "re dive", "bunny girl"
+  if (compactQ.length >= 4 && index.flat.includes(compactQ)) return true; // spacing and punctuation differ: "hells paradise", "rezero"
   return q.split(" ").every(
     (t) => index.short.has(t) || index.words.some((w) => w.startsWith(t)) || (t.length >= 3 && index.joined.includes(t)),
   );

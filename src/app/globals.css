@@ -1062,3 +1062,22 @@ html[data-motion="off"] *, html[data-motion="off"] *::before, html[data-motion="
 .btn-glass:not(:disabled):active, .btn-flame:not(:disabled):active { transform: translateY(0); }
 select { transition: border-color 0.15s, background-color 0.15s; }
 select:hover { border-color: color-mix(in oklab, var(--color-ice) 40%, transparent); }
+
+/* Drop-down lists: solid, never see-through, so every option reads clearly on any theme.
+   (A native <select> list takes its colours from the options; left alone it showed the
+   control's translucent black over a light system list, which made the text unreadable.) */
+select option, select optgroup {
+  background-color: var(--t-panel);
+  color: var(--color-slate-100);
+}
+select option:checked { background-color: color-mix(in oklab, var(--color-ice) 28%, var(--t-panel)); color: var(--color-white); }
+select option:disabled { color: var(--color-slate-500); }
+
+/* Menus that open over the page (Columns and the like): opaque panel, crisp edge, strong shadow. Not glass. */
+.menu {
+  background: var(--t-panel);
+  border: 1px solid color-mix(in oklab, var(--color-slate-400) 22%, transparent);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 22px 50px -12px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(0, 0, 0, 0.35);
+  animation: popover-in 0.16s ease-out both;
+}
+html:is([data-theme="light"], [data-theme="paper"]) .menu { box-shadow: 0 18px 40px -14px rgba(15, 23, 42, 0.35), 0 0 0 1px rgba(15, 23, 42, 0.06); }

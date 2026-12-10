@@ -11,9 +11,18 @@ A local web app that turns your daily Karuta `ksheet` CSV into Keep / Use / Burn
 
 The app starts empty. Your profiles, decisions and card art are saved in `%APPDATA%\Karuta Decisions`, so you can replace the folder with a newer version and keep everything.
 
+**Updates:** the app checks this repository's releases by itself (shortly after it starts, then every 6 hours) and shows a notification when a new version is out. Install it from **Settings → App → Download and install**, then restart. Only the app's code is downloaded (no Electron runtime), and your data in `%APPDATA%\Karuta Decisions` is never touched. Without internet, download `Karuta-Decisions-update.zip` from the release yourself and use **Install from a file** in the same place.
+
 ### Making a release
 
-Run `npm run release`. It builds `release/Karuta-Decisions-win64.zip` (about 150 MB): a slim standalone build with no data, profiles or card art, and only the English Electron files. Upload that zip to a GitHub Release. `release/` and `.next-release/` are gitignored.
+1. Bump `"version"` in `package.json` (for example `0.2.0` → `0.3.0`). Optional: write what changed in `RELEASE_NOTES.md`; the app shows it in the update panel.
+2. Run `npm run release`. It builds three files in `release/`:
+   - `Karuta-Decisions-win64.zip` (about 150 MB): the full app, for first installs.
+   - `Karuta-Decisions-update.zip`: only the app's code, which installed copies download.
+   - `latest.json`: version, notes and the update's checksum.
+3. Make a GitHub Release tagged `v<version>` (for example `v0.3.0`) and attach all three files.
+
+How it works: the release starts `electron/boot.cjs`, a small launcher. It runs the newest copy of the app it finds: the one in the download, or one the updater unpacked into `%APPDATA%\Karuta Decisions\updates\app-<version>`. If an update fails to open twice, the launcher goes back to the copy before it. When a new version needs a newer Electron, `latest.json` says so and the app points people to the full download instead. The repository has to be public for downloads to work without signing in. `release/` and `.next-release/` are gitignored.
 
 ## Run it
 

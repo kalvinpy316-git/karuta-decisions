@@ -4,14 +4,32 @@ import { Avatar, ImportTimer, useProfiles, type ProfileInfo } from "./useProfile
 import { Icon } from "./icons";
 import { fmt } from "./ui";
 import { sfx } from "@/lib/sfx";
+import { fillCss, type BannerFill } from "@/lib/bannerFill";
+import { BannerFillEditor } from "./ColorPicker";
 
 /**
  * Pick an image: upload a file (GIFs play) or paste a link to one (Tenor, GIPHY, Discord, Imgur, any https image).
  * Calls onPick with the URL to store, or null to remove it.
  */
-export function MediaPicker({ kind, onPick, onClose }: { kind: "avatar" | "banner"; onPick: (url: string | null) => void; onClose: () => void }) {
+export function MediaPicker({
+  kind,
+  onPick,
+  onClose,
+  fill,
+  onPickFill,
+  startOnColor,
+}: {
+  kind: "avatar" | "banner";
+  onPick: (url: string | null) => void;
+  onClose: () => void;
+  /** Banners only: the current colour banner, and where a new one goes. */
+  fill?: BannerFill | null;
+  onPickFill?: (f: BannerFill) => void;
+  /** Open on the colour tab. */
+  startOnColor?: boolean;
+}) {
   usePopupSound();
-  const [tab, setTab] = useState<"upload" | "link">("upload");
+  const [tab, setTab] = useState<"upload" | "link" | "color">(onPickFill && (fill || startOnColor) ? "color" : "upload");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState("");
@@ -47,12 +65,13 @@ export function MediaPicker({ kind, onPick, onClose }: { kind: "avatar" | "banne
   );
 
   return (
-    <div className="popup-in glass w-full max-w-2xl rounded-3xl border-white/10 bg-(--t-panel)/95 p-5 shadow-2xl" onKeyDown={(e) => e.stopPropagation()}>
+    <div className={`popup-in w-full rounded-3xl border border-white/10 bg-(--t-panel) p-5 shadow-2xl ${tab === "color" ? "max-w-3xl" : "max-w-2xl"}`} onKeyDown={(e) => e.stopPropagation()}>
       <div className="mb-4 flex items-center gap-2">
         <p className="text-base font-semibold text-white">{kind === "avatar" ? "Profile picture" : "Banner"}</p>
         <div className="ml-3 inline-flex gap-0.5 rounded-full border border-white/[0.08] bg-black/30 p-0.5">
           {tabBtn("upload", "Upload")}
           {tabBtn("link", "Link")}
+          {onPickFill && tabBtn("color", "Colour")}
         </div>
         <button type="button" onClick={() => onPick(null)} className="ml-auto text-xs text-slate-400 hover:text-burn">
           Remove {kind === "avatar" ? "picture" : "banner"}
@@ -106,6 +125,8 @@ export function MediaPicker({ kind, onPick, onClose }: { kind: "avatar" | "banne
           </button>
         </form>
       )}
+
+      {tab === "color" && onPickFill && <BannerFillEditor initial={fill ?? null} onSave={onPickFill} />}
     </div>
   );
 }
@@ -173,7 +194,7 @@ export function ProfilePicker() {
 
   if (!pickerOpen) return null;
   const focused = profiles[focus];
-  const bg = focused?.look.banner ?? focused?.look.avatar ?? null;
+  const bg = focused?.look.banner ?? (focused?.look.bannerFill ? null : focused?.look.avatar) ?? null;
 
   return (
     <div className={`profile-picker pp-dark fixed inset-0 z-[100] overflow-hidden bg-[#03060c] text-white ${launch ? "pp-launching" : ""}`} role="dialog" aria-label="Choose a profile">
@@ -183,6 +204,8 @@ export function ProfilePicker() {
         {bg ? (
           // eslint-disable-next-line @next/next/no-img-element -- user-picked banner
           <img src={bg} alt="" className="h-full w-full scale-110 object-cover opacity-40 blur-2xl" />
+        ) : focused?.look.bannerFill ? (
+          <div className="h-full w-full opacity-45" style={{ background: fillCss(focused.look.bannerFill) }} />
         ) : (
           <div className="pp-aurora h-full w-full" />
         )}
@@ -340,6 +363,7 @@ export function EditProfile({ p, isActive, onClose }: { p: ProfileInfo; isActive
   const [name, setName] = useState(p.name);
   const [msg, setMsg] = useState<string | null>(null);
   const [media, setMedia] = useState<"avatar" | "banner" | null>(null);
+  const [colorFirst, setColorFirst] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const canDelete = !isActive && profiles.length > 1;
   const look = useMemo(() => p.look, [p.look]);
@@ -348,13 +372,27 @@ export function EditProfile({ p, isActive, onClose }: { p: ProfileInfo; isActive
     return (
       <MediaPicker
         kind={media}
+        startOnColor={colorFirst}
         onClose={() => setMedia(null)}
+        // "Remove banner" clears a colour banner too.
         onPick={async (url) => {
-          const err = await act({ action: "look", id: p.id, look: { [media]: url } });
+          const err = await act({ action: "look", id: p.id, look: media === "banner" && !url ? { banner: null, bannerFill: null } : { [media]: url } });
           if (err) setMsg(err);
           else sfx.success();
           setMedia(null);
         }}
+        fill={media === "banner" ? look.bannerFill : undefined}
+        // A colour banner replaces the banner image (an image always shows over a colour).
+        onPickFill={
+          media === "banner"
+            ? async (fill) => {
+                const err = await act({ action: "look", id: p.id, look: { banner: null, bannerFill: fill } });
+                if (err) setMsg(err);
+                else sfx.success();
+                setMedia(null);
+              }
+            : undefined
+        }
       />
     );
 
@@ -385,8 +423,11 @@ export function EditProfile({ p, isActive, onClose }: { p: ProfileInfo; isActive
             <button type="button" onClick={() => setMedia("avatar")} className="btn-glass h-8 rounded-full px-3 text-xs text-slate-200">
               Change picture
             </button>
-            <button type="button" onClick={() => setMedia("banner")} className="btn-glass h-8 rounded-full px-3 text-xs text-slate-200">
+            <button type="button" onClick={() => (setColorFirst(false), setMedia("banner"))} className="btn-glass h-8 rounded-full px-3 text-xs text-slate-200">
               Change banner
+            </button>
+            <button type="button" onClick={() => (setColorFirst(true), setMedia("banner"))} className="btn-glass inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs text-slate-200">
+              <Icon name="palette" size={13} /> Banner colour
             </button>
           </div>
           {look.banner && (
@@ -423,8 +464,8 @@ export function EditProfile({ p, isActive, onClose }: { p: ProfileInfo; isActive
   );
 }
 
-/** The banner image (GIFs play), or a gradient from the name when there is none. */
-export function ProfileBanner({ look, name, className = "" }: { look: { banner: string | null; bannerY: number }; name: string; className?: string }) {
+/** The banner image (GIFs play), your colour banner, or a gradient from the name when there is neither. */
+export function ProfileBanner({ look, name, className = "" }: { look: { banner: string | null; bannerY: number; bannerFill?: BannerFill | null }; name: string; className?: string }) {
   const hue = [...name].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 11);
   const [broken, setBroken] = useState<string | null>(null);
   if (look.banner && broken !== look.banner)
@@ -432,6 +473,7 @@ export function ProfileBanner({ look, name, className = "" }: { look: { banner: 
       // eslint-disable-next-line @next/next/no-img-element -- user-picked banner
       <img src={look.banner} alt="" onError={() => setBroken(look.banner)} className={`h-full w-full object-cover ${className}`} style={{ objectPosition: `50% ${look.bannerY}%` }} />
     );
+  if (look.bannerFill) return <div className={`h-full w-full ${className}`} style={{ background: fillCss(look.bannerFill) }} />;
   return (
     <div
       className={`pp-aurora h-full w-full ${className}`}
