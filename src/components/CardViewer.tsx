@@ -2,14 +2,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useArtUrl } from "./art";
-import { CardFront, isFoil } from "./CardInspect";
+import { CardBack, CardFront, isFoil, useCardKeys } from "./CardInspect";
 import type { CardView } from "@/lib/collection";
 import { sfx } from "@/lib/sfx";
 
 /**
  * Full-screen viewer that cycles through a list of cards, one centred at a time.
  * Click the arrow buttons, scroll, or use the arrow keys to move; it wraps around.
- * Esc or clicking the empty backdrop closes; Enter or double-clicking the card opens its details.
+ * Same keys as the held card: Space (or a click on the card) flips it, D opens its details, Esc closes.
  */
 export function CardViewer({
   cards,
@@ -23,6 +23,7 @@ export function CardViewer({
   onDetails: (code: string) => void;
 }) {
   const [i, setI] = useState(start);
+  const [back, setBack] = useState(false);
   const n = cards.length;
   const card = cards[((i % n) + n) % n];
 
@@ -30,6 +31,7 @@ export function CardViewer({
     (d: number) => {
       if (n < 2) return;
       sfx.tick();
+      setBack(false);
       setI((x) => (((x + d) % n) + n) % n);
     },
     [n],
@@ -43,17 +45,16 @@ export function CardViewer({
       else if (e.key === "ArrowLeft" || e.key === "ArrowUp" || e.key === "PageUp") step(-1);
       else if (e.key === "Home") setI(0);
       else if (e.key === "End") setI(n - 1);
-      else if (e.key === "Escape") {
-        sfx.close();
-        onClose();
-      }
-      else if (e.key === "Enter" && card) onDetails(card.code);
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [step, n, onClose, onDetails, card]);
+  }, [step, n]);
+
+  const drawerOpen = () => !!document.querySelector('[data-drawer-open="true"]');
+  const flip = () => (sfx.flip(), setBack((b) => !b));
+  useCardKeys({ onFlip: flip, onDetails: () => card && onDetails(card.code), onClose: () => (sfx.close(), onClose()), paused: drawerOpen });
 
   // One step per wheel gesture: trackpads send many small events, so wait for a short pause.
   const wheelAt = useRef(0);
@@ -131,16 +132,16 @@ export function CardViewer({
       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-4 px-24">
         <div
           key={card.code}
-          className={`viewer-card pointer-events-auto ${isFoil(card) ? "binder-foil" : ""}`}
-          onClick={(e) => e.stopPropagation()}
-          onDoubleClick={() => onDetails(card.code)}
+          className={`viewer-card pointer-events-auto cursor-pointer ${back ? "is-back" : ""} ${isFoil(card) ? "binder-foil" : ""}`}
+          onClick={(e) => (e.stopPropagation(), flip())}
           onPointerMove={tilt}
           onPointerLeave={untilt}
-          title="Double-click for details"
+          title="Click or Space to flip · D for details"
         >
           {/* Tilts toward the mouse in 3D; a card's own Karuta frame stands off the card. */}
           <div className="viewer-tilt">
             <CardFront card={card} />
+            <CardBack card={card} />
           </div>
         </div>
         <div className="pointer-events-auto text-center" onClick={(e) => e.stopPropagation()}>
@@ -148,9 +149,14 @@ export function CardViewer({
           <p className="text-xs text-slate-400">
             {card.series} · <span className="font-mono">{card.code}</span> · #{card.number} · {card.score} pts
           </p>
-          <button type="button" onClick={() => onDetails(card.code)} className="mt-2 text-[11px] text-ice/80 hover:text-ice">
-            Details <kbd className="text-slate-500">Enter</kbd>
-          </button>
+          <div className="mt-2 flex justify-center gap-2">
+            <button type="button" onClick={flip} className="btn-glass inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs text-slate-200">
+              Flip <kbd className="ml-0.5">Space</kbd>
+            </button>
+            <button type="button" onClick={() => onDetails(card.code)} className="btn-glass inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs text-slate-200">
+              Details <kbd className="ml-0.5">D</kbd>
+            </button>
+          </div>
         </div>
       </div>
 

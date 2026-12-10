@@ -5,7 +5,7 @@ import { Icon } from "@/components/icons";
 import { useSettings } from "@/components/useSettings";
 import { Avatar, ImportTimer, useProfiles } from "@/components/useProfiles";
 import { BUILTIN_ALIASES } from "@/lib/search";
-import { DEFAULT_SETTINGS, FONTS, LIMITS, PAGE_SIZES, THEMES } from "@/lib/settings";
+import { ACCENTS, DEFAULT_SETTINGS, FONTS, LIMITS, PAGE_SIZES, THEMES, UI_SCALES } from "@/lib/settings";
 import { sfx, type SfxName } from "@/lib/sfx";
 
 const COLUMNS: [string, string][] = [
@@ -38,6 +38,19 @@ const SOUNDS: [SfxName, string][] = [
   ["tick", "Tick"],
   ["page", "Binder page"],
   ["slide", "Card out of sleeve"],
+  ["flip", "Card flip"],
+  ["tap", "Button tap"],
+  ["nav", "Go to a page"],
+  ["toggleOn", "Switch on"],
+  ["toggleOff", "Switch off"],
+  ["select", "Dropdown choice"],
+  ["popOpen", "Popup opens"],
+  ["popClose", "Popup closes"],
+  ["remove", "Remove"],
+  ["assign", "Assign / add"],
+  ["launch", "Start a profile"],
+  ["hover", "Profile hover"],
+  ["seen", "Dot dismissed"],
 ];
 
 export default function SettingsPage() {
@@ -575,17 +588,19 @@ function AppSection() {
 
 const FONT_VAR: Record<string, string> = {
   geist: "var(--font-geist-sans)",
-  inter: "var(--font-inter)",
+  rounded: "var(--font-fredoka)",
   grotesk: "var(--font-grotesk)",
-  rounded: "var(--font-nunito)",
-  outfit: "var(--font-outfit)",
+  condensed: "var(--font-condensed)",
+  hand: "var(--font-hand)",
+  pixel: "var(--font-pixel)",
   mono: "var(--font-geist-mono)",
+  serif: "var(--font-playfair)",
+  system: "system-ui, 'Segoe UI', sans-serif",
 };
 
-/** Palette and font, plus the GIPHY key used for GIF profile pictures and banners. */
+/** Palette, font and other look options. */
 function LookSection() {
   const { settings, update } = useSettings();
-  const [key, setKey] = useState(settings.giphyKey);
   return (
     <Section n={2} title="Look" subtitle="Colour palette and font for the whole app. Changes apply at once.">
       <p className="eyebrow mb-2">Palette</p>
@@ -627,35 +642,114 @@ function LookSection() {
               className={`rounded-xl border px-3 py-2.5 text-left transition-colors ${on ? "border-ice/60 bg-ice/[0.08]" : "border-white/[0.08] hover:border-white/20"}`}
               style={{ fontFamily: FONT_VAR[f.id] }}
             >
-              <span className="flex items-center gap-1.5 text-base text-white">
+              <span className="flex items-center gap-1.5 text-lg leading-tight text-white">
                 {f.label}
                 {on && <Icon name="check" size={13} className="text-ice" />}
               </span>
-              <span className="block text-[11px] text-slate-500">{f.hint}</span>
+              <span className="block text-xs text-slate-400">{f.hint}</span>
             </button>
           );
         })}
       </div>
-      <button type="button" onClick={() => update({ theme: DEFAULT_SETTINGS.theme, font: DEFAULT_SETTINGS.font })} className="mt-3 text-xs text-slate-400 hover:text-white">
+      <p className="eyebrow mb-2 mt-6">Accent</p>
+      <div className="flex flex-wrap items-center gap-2">
+        {ACCENTS.map((a) => {
+          const on = settings.accent === a;
+          return (
+            <button
+              key={a || "default"}
+              type="button"
+              onClick={() => (update({ accent: a }), sfx.tick())}
+              title={a ? a : "The palette's own accent"}
+              className={`relative grid h-9 place-items-center rounded-full border transition-transform hover:scale-110 ${a ? "w-9" : "px-3 text-xs text-slate-300"} ${on ? "border-white ring-2 ring-white/40" : "border-white/15"}`}
+              style={a ? { background: a } : undefined}
+            >
+              {!a && "Palette"}
+              {on && a && <Icon name="check" size={14} className="text-slate-950" />}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="mt-6 grid gap-x-8 gap-y-4 sm:grid-cols-2">
+        <LookRow label="Size">
+          <Segmented value={String(settings.uiScale)} onChange={(v) => update({ uiScale: Number(v) })} options={UI_SCALES.map((n) => ({ value: String(n), label: `${n}%` }))} />
+        </LookRow>
+        <LookRow label="Corners">
+          <Segmented<"round" | "soft" | "sharp">
+            value={settings.corners}
+            onChange={(v) => update({ corners: v })}
+            options={[
+              { value: "round", label: "Round" },
+              { value: "soft", label: "Soft" },
+              { value: "sharp", label: "Sharp" },
+            ]}
+          />
+        </LookRow>
+        <LookRow label="Background">
+          <Segmented<"glow" | "dots" | "grid" | "plain">
+            value={settings.background}
+            onChange={(v) => update({ background: v })}
+            options={[
+              { value: "glow", label: "Glow" },
+              { value: "dots", label: "Dots" },
+              { value: "grid", label: "Grid" },
+              { value: "plain", label: "Plain" },
+            ]}
+          />
+        </LookRow>
+        <LookRow label="Panels">
+          <Segmented<"glass" | "solid">
+            value={settings.panels}
+            onChange={(v) => update({ panels: v })}
+            options={[
+              { value: "glass", label: "Glass" },
+              { value: "solid", label: "Solid" },
+            ]}
+          />
+        </LookRow>
+        <LookRow label="Motion" hint="Calm stops looping effects; Off stops all animation.">
+          <Segmented<"full" | "calm" | "off">
+            value={settings.motion}
+            onChange={(v) => update({ motion: v })}
+            options={[
+              { value: "full", label: "Full" },
+              { value: "calm", label: "Calm" },
+              { value: "off", label: "Off" },
+            ]}
+          />
+        </LookRow>
+      </div>
+
+      <button
+        type="button"
+        onClick={() =>
+          update({
+            theme: DEFAULT_SETTINGS.theme,
+            font: DEFAULT_SETTINGS.font,
+            accent: DEFAULT_SETTINGS.accent,
+            uiScale: DEFAULT_SETTINGS.uiScale,
+            corners: DEFAULT_SETTINGS.corners,
+            background: DEFAULT_SETTINGS.background,
+            motion: DEFAULT_SETTINGS.motion,
+            panels: DEFAULT_SETTINGS.panels,
+          })
+        }
+        className="mt-5 text-xs text-slate-400 hover:text-white"
+      >
         Reset look
       </button>
 
-      <p className="eyebrow mb-2 mt-6">GIF search</p>
-      <p className="mb-2 text-xs text-slate-500">
-        A free GIPHY API key (developers.giphy.com → Create an App → API) turns on GIF search for profile pictures and banners. It&apos;s stored on this computer only.
-      </p>
-      <div className="flex gap-2">
-        <input
-          value={key}
-          onChange={(e) => setKey(e.target.value)}
-          placeholder="GIPHY API key"
-          className="h-9 flex-1 rounded-full border border-white/[0.08] bg-black/25 px-4 font-mono text-sm text-white focus:border-ice/50 focus:outline-none"
-        />
-        <button type="button" disabled={key === settings.giphyKey} onClick={() => (update({ giphyKey: key }), sfx.success())} className="btn-glass h-9 rounded-full px-4 text-sm text-slate-200 disabled:opacity-40">
-          Save
-        </button>
-      </div>
-      {settings.giphyKey && <p className="mt-1.5 text-[11px] text-keep">GIF search is on.</p>}
     </Section>
+  );
+}
+
+function LookRow({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <p className="eyebrow mb-1.5">{label}</p>
+      {children}
+      {hint && <p className="mt-1 text-[11px] text-slate-500">{hint}</p>}
+    </div>
   );
 }

@@ -69,7 +69,10 @@ function Drawer({ code, list, onStep, onClose }: { code: string | null; list: st
       const t = e.target instanceof Element ? e.target : null;
       if (t?.closest("input, textarea, select, [contenteditable=true]") || document.querySelector(".held-stage")) return;
       if (e.altKey || e.ctrlKey || e.metaKey) return;
-      if (e.key === "ArrowRight" || e.key === "ArrowDown") step(1);
+      if (e.key.toLowerCase() === "d") {
+        // D opens details everywhere, so a second D closes them (like Space flipping a card back).
+        if (!e.repeat) onClose();
+      } else if (e.key === "ArrowRight" || e.key === "ArrowDown") step(1);
       else if (e.key === "ArrowLeft" || e.key === "ArrowUp") step(-1);
       else return;
       e.preventDefault();

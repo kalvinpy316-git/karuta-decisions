@@ -1,5 +1,6 @@
 // Karuta Decisions desktop app: runs the Next.js app inside Electron.
 // On start it rebuilds the app if any source file (including src/rules.ts) changed since the last build.
+// In the shared release (npm run release) the app comes prebuilt: no rebuilds, and data lives in the user's AppData folder.
 const { app, BrowserWindow, Menu, Notification, Tray, dialog, screen, shell } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
@@ -10,12 +11,20 @@ const ROOT = path.join(__dirname, "..");
 const DIST = path.join(ROOT, ".next-desktop");
 const ICON = path.join(__dirname, "icon.png");
 const BG = "#060a12";
+// Release build: a prebuilt standalone Next.js server sits next to this file (see scripts/pack-release.mjs).
+const RELEASE_SERVER = path.join(ROOT, "server");
+const RELEASE = fs.existsSync(path.join(RELEASE_SERVER, ".next-release"));
 
-process.chdir(ROOT); // data/ and cache/ are resolved from the working folder
 process.env.KARUTA_DESKTOP = "1";
 process.env.NODE_ENV = "production";
 
 app.setName("Karuta Decisions");
+// setName moves userData to %APPDATA%\<name>; keep an explicit --user-data-dir (handy to try a release beside your own copy).
+if (app.commandLine.hasSwitch("user-data-dir")) app.setPath("userData", path.resolve(app.commandLine.getSwitchValue("user-data-dir")));
+// data/ and cache/ are resolved from the working folder: the project itself, or %APPDATA%Karuta Decisions for the release.
+const HOME = RELEASE ? app.getPath("userData") : ROOT;
+fs.mkdirSync(HOME, { recursive: true });
+process.chdir(HOME);
 if (process.platform === "win32") app.setAppUserModelId("Karuta Decisions");
 if (!app.requestSingleInstanceLock()) app.quit();
 
@@ -47,6 +56,7 @@ function newestSourceTime() {
 }
 
 function needsBuild() {
+  if (RELEASE) return false;
   const id = path.join(DIST, "BUILD_ID");
   return !fs.existsSync(id) || newestSourceTime() > fs.statSync(id).mtimeMs;
 }
@@ -89,7 +99,31 @@ globalThis.__karutaDesktop = {
   },
 };
 
+/** A free local port. */
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = require("node:net").createServer();
+    srv.on("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+/** Release build: start the standalone server in this process, the way its server.js would (without changing folder). */
+async function startReleaseServer() {
+  const config = JSON.parse(fs.readFileSync(path.join(RELEASE_SERVER, ".next-release", "required-server-files.json"), "utf8")).config;
+  process.env.__NEXT_PRIVATE_STANDALONE_CONFIG = JSON.stringify(config);
+  const port = await freePort();
+  require(path.join(RELEASE_SERVER, "node_modules", "next"));
+  const { startServer } = require(path.join(RELEASE_SERVER, "node_modules", "next", "dist", "server", "lib", "start-server"));
+  await startServer({ dir: RELEASE_SERVER, isDev: false, config, hostname: "127.0.0.1", port, allowRetry: false });
+  return port;
+}
+
 async function startServer() {
+  if (RELEASE) return startReleaseServer();
   const next = require(require.resolve("next", { paths: [ROOT] }));
   const nx = next({ dev: false, dir: ROOT });
   await nx.prepare();

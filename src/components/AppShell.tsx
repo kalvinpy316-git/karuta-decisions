@@ -5,13 +5,13 @@ import { useEffect, useRef, useState } from "react";
 import { inQueue, useCollection } from "./useCollection";
 import { Icon, type IconName } from "./icons";
 import { useArtProgress } from "./art";
-import { sfx } from "@/lib/sfx";
+import { lastSfxAt, sfx } from "@/lib/sfx";
 import { useSettings } from "./useSettings";
 import { Avatar, ImportTimer, importCooldownLeft, useNow, useProfiles } from "./useProfiles";
 import { isInjured, isWorker } from "@/lib/workers";
 import { useTags } from "./useTags";
 import { ProfilePicker } from "./ProfilePicker";
-import { ChangeDot } from "./ui";
+import { ChangeDot, useDotSeen } from "./ui";
 import { tagLines } from "@/lib/tags";
 import { rules } from "@/rules";
 
@@ -107,11 +107,45 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  // Every button, link, switch, checkbox and dropdown makes a sound. Ones that play their own (Keep, Copy…)
+  // are left alone: a short wait after the click checks whether anything already played.
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      const el = (e.target as HTMLElement)?.closest<HTMLElement>(
+        "button:not(:disabled), a[href], [role=switch], [role=button], summary, label.btn-glass, input[type=checkbox], input[type=radio]",
+      );
+      if (!el || el.dataset.noSfx !== undefined) return;
+      const at = performance.now();
+      const input = el instanceof HTMLInputElement ? el : null;
+      setTimeout(() => {
+        if (lastSfxAt() >= at) return;
+        if (input) (input.checked ? sfx.toggleOn : sfx.toggleOff)();
+        else if (el.getAttribute("role") === "switch") (el.getAttribute("aria-checked") === "true" ? sfx.toggleOn : sfx.toggleOff)();
+        else if (el.tagName === "A") sfx.nav();
+        else sfx.tap();
+      }, 40);
+    };
+    const onChange = (e: Event) => {
+      const t = e.target as HTMLElement;
+      if (t instanceof HTMLSelectElement) {
+        const at = performance.now();
+        setTimeout(() => lastSfxAt() < at && sfx.select(), 40);
+      }
+    };
+    window.addEventListener("click", onClick);
+    window.addEventListener("change", onChange);
+    return () => {
+      window.removeEventListener("click", onClick);
+      window.removeEventListener("change", onChange);
+    };
+  }, []);
+
   // Every button, link and switch pops when pressed. Restarting the class replays the animation.
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
-      const el = (e.target as HTMLElement)?.closest<HTMLElement>("button:not(:disabled), a[href], [role=switch], label.btn-glass");
+      const el = (e.target as HTMLElement)?.closest<HTMLElement>("button:not(:disabled), a[href], [role=switch], [role=button], summary, label.btn-glass, select");
       if (!el || el.dataset.noPop !== undefined) return;
       el.classList.remove("pop");
       void el.offsetWidth;
@@ -134,15 +168,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const queueCount = data?.cards.filter(inQueue).length ?? 0;
   const { store: tagStore } = useTags();
   const unseenChanges = useUnseenChanges(profile?.id, data?.snapshot?.id, !!data?.cards.some((c) => c.isNew));
-  const tagsToPaste = (() => {
-    if (!data) return 0;
+  // Dots go away when clicked (useDotSeen) and come back only when what they point at changes.
+  const { seen, dismiss } = useDotSeen();
+  const tagDot = (() => {
+    if (!data) return { n: 0, sig: "" };
     let n = 0;
-    for (const t of tagStore.tags) n += tagLines(tagStore, t.name, data.cards, rules.codesPerCommand, rules.codeSeparator).length;
-    return n;
+    const sigs: string[] = [];
+    for (const t of tagStore.tags) {
+      const l = tagLines(tagStore, t.name, data.cards, rules.codesPerCommand, rules.codeSeparator);
+      if (l.length && !seen(`tag:${t.name}`, l.join("|"))) (n += l.length), sigs.push(l.join("|"));
+    }
+    return { n, sig: sigs.join("#") };
   })();
+  const dotSig: Record<string, string> = { "/stats": String(data?.snapshot?.id ?? ""), "/tags": tagDot.sig };
   const dots: Record<string, string | null> = {
-    "/stats": unseenChanges ? "New ksheet: see what changed" : null,
-    "/tags": tagsToPaste ? `${tagsToPaste} k!tag line${tagsToPaste === 1 ? "" : "s"} to paste in Karuta` : null,
+    "/stats": unseenChanges && !seen("nav:/stats", dotSig["/stats"]) ? "New ksheet: see what changed" : null,
+    "/tags": tagDot.n && !seen("nav:/tags", tagDot.sig) ? `${tagDot.n} k!tag line${tagDot.n === 1 ? "" : "s"} to paste in Karuta` : null,
   };
   const counts: Record<string, number> = {
     "/tags": tagStore.tags.length,
@@ -191,7 +232,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={n.href}
                 href={n.href}
-                onClick={() => !active && sfx.tick()}
+                onClick={() => {
+                  if (!active) sfx.tick();
+                  if (dots[n.href]) (dismiss(`nav:${n.href}`, dotSig[n.href]), setTimeout(sfx.seen, 60));
+                }}
                 aria-label={n.label}
                 className={`nav-item group relative flex h-10 items-center gap-3 rounded-xl px-[11px] text-sm transition-colors duration-200 ${
                   active ? "bg-white/[0.07] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "text-slate-400 hover:bg-white/[0.05] hover:text-slate-100"

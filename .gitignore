@@ -51,3 +51,7 @@ next-env.d.ts
 
 # laptop package (npm run laptop:pack)
 /laptop-package/
+
+# shareable release (npm run release)
+/release/
+/.next-release/

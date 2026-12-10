@@ -29,13 +29,20 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => configureSfx({ on: settings.sfxOn, volume: settings.sfxVolume }), [settings.sfxOn, settings.sfxVolume]);
 
   // Palette and font live on <html>; remembered in this browser too so the next load starts with them.
+  const { theme, font, accent, uiScale, corners, background, motion, panels } = settings;
   useEffect(() => {
     if (!loaded) return;
     const el = document.documentElement;
-    el.dataset.theme = settings.theme;
-    el.dataset.font = settings.font;
-    localStorage.setItem("karutaLook", JSON.stringify({ theme: settings.theme, font: settings.font }));
-  }, [loaded, settings.theme, settings.font]);
+    const data: Record<string, string> = { theme, font, corners, background, motion, panels };
+    const vars: Record<string, string> = { "--t-scale": `${uiScale}%` };
+    for (const [k, v] of Object.entries(data)) el.dataset[k] = v;
+    el.style.setProperty("--t-scale", vars["--t-scale"]);
+    if (accent) {
+      vars["--t-ice"] = accent;
+      el.style.setProperty("--t-ice", accent);
+    } else el.style.removeProperty("--t-ice");
+    localStorage.setItem("karutaLook", JSON.stringify({ data, vars }));
+  }, [loaded, theme, font, accent, uiScale, corners, background, motion, panels]);
 
   // Apply at once; save after a short pause so dragging a slider doesn't send a request per pixel.
   const update = useCallback((patch: Partial<Settings>) => {

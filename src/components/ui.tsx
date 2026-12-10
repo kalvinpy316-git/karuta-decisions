@@ -421,3 +421,27 @@ export function useLocalPref<T extends string>(key: string, fallback: T): [T, (v
     },
   ];
 }
+
+const DOT_EVENT = "dot-seen";
+/**
+ * Remembers which change dots you've dismissed (this browser). A dot is a key plus a signature of what it's
+ * about; clicking it stores the signature, so it comes back only when that changes.
+ */
+export function useDotSeen() {
+  const [ready, setReady] = useState(false);
+  const [, bump] = useState(0);
+  useEffect(() => {
+    setReady(true);
+    const f = () => bump((x) => x + 1);
+    window.addEventListener(DOT_EVENT, f);
+    return () => window.removeEventListener(DOT_EVENT, f);
+  }, []);
+  return {
+    /** True until mounted, so the server render and the first client render agree (no dot). */
+    seen: (key: string, sig: string) => !ready || localStorage.getItem(`dotSeen:${key}`) === sig,
+    dismiss: (key: string, sig: string) => {
+      localStorage.setItem(`dotSeen:${key}`, sig);
+      window.dispatchEvent(new Event(DOT_EVENT));
+    },
+  };
+}

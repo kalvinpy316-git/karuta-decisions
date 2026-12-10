@@ -91,23 +91,8 @@ export function CardInspect({
     a.onfinish = done;
   }, [origin, onClose]);
 
-  // Esc puts it back. Capture phase, so the drawer or binder behind doesn't also react.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const k = e.key.toLowerCase();
-      if (e.key !== "Escape" && e.key !== " " && k !== "f" && k !== "d") return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA") return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (e.key === "Escape") close();
-      else if (k === "d") details();
-      else flip();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  });
+  // Same keys as every 3D card view (useCardKeys): Space flips, D opens details, Esc puts it back.
+  useCardKeys({ onFlip: () => flip(), onDetails: () => details(), onClose: () => close() });
 
   // D: open the card's details (or, from the drawer, go back to them).
   const details = () => {
@@ -132,17 +117,6 @@ export function CardInspect({
     el.style.setProperty("--my", `${y * 100}%`);
   };
 
-  const tiles: [string, React.ReactNode][] = [
-    ["Print", `#${fmt(card.number)}`],
-    ["Edition", card.edition],
-    ["Quality", <Stars key="q" q={card.quality} size={0} className="held-stars" />],
-    ["Wishlists", fmt(card.wishlists)],
-    ["Burn value", fmt(card.burnValue)],
-    ["Effort", <span key="e" className="inline-flex items-center gap-[0.35em]"><Grade g={effortGrade(card.workerEffort)} /> {card.workerEffort}</span>],
-    ["Frame", card.frame || "—"],
-    ["Dye", card.dyeName || "—"],
-  ];
-  const choice = card.decision?.choice;
 
   // Drawn on top of everything: into the fullscreen element when there is one, else the page body.
   return createPortal(
@@ -159,33 +133,12 @@ export function CardInspect({
         >
           <div className="binder-held-inner">
             <CardFront card={card} />
-            <div className="binder-held-back">
-              <div className="held-head">
-                <p className="held-name">{card.character}</p>
-                <p className="held-series">{card.series}</p>
-              </div>
-              <CodePill code={card.code} />
-              <dl className="held-grid">
-                {tiles.map(([k, v]) => (
-                  <div key={k} className="held-tile">
-                    <dt>{k}</dt>
-                    <dd>{v}</dd>
-                  </div>
-                ))}
-              </dl>
-              <div className="held-foot">
-                <span className={`held-choice held-choice-${choice ?? "none"}`}>{choice ?? "undecided"}</span>
-                <span className="held-score">
-                  {card.score}
-                  <small>pts</small>
-                </span>
-              </div>
-            </div>
+            <CardBack card={card} />
           </div>
         </div>
         <div className="flex gap-2">
           <button type="button" onClick={flip} className="btn-glass inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs text-slate-200">
-            <Icon name="flip" size={13} /> Flip <kbd className="ml-0.5">F</kbd>
+            <Icon name="flip" size={13} /> Flip <kbd className="ml-0.5">Space</kbd>
           </button>
           {(onOpenDetails || detailsBehind) && (
             <button type="button" onClick={details} className="btn-glass inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs text-slate-200" title="Card details (D)">
@@ -199,6 +152,81 @@ export function CardInspect({
       </div>
     </div>,
     document.fullscreenElement ?? document.body,
+  );
+}
+
+/**
+ * Keys shared by every 3D card view (held card, series viewer), so they all behave the same:
+ * Space flips the card, D opens its details, Esc closes. Captured first, so the page behind doesn't also react.
+ */
+export function useCardKeys({
+  onFlip,
+  onDetails,
+  onClose,
+  paused,
+}: {
+  onFlip: () => void;
+  onDetails?: () => void;
+  onClose: () => void;
+  /** While this returns true the keys are left to someone else (e.g. the details drawer opened on top). */
+  paused?: () => boolean;
+}) {
+  const h = useRef({ onFlip, onDetails, onClose, paused });
+  h.current = { onFlip, onDetails, onClose, paused };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || h.current.paused?.()) return;
+      const t = e.target instanceof Element ? e.target : null;
+      if (t?.closest("input, textarea, select, [contenteditable=true]")) return;
+      const k = e.key.toLowerCase();
+      if (e.key === "Escape") h.current.onClose();
+      else if (e.key === " " || e.code === "Space") h.current.onFlip();
+      else if (k === "d" && h.current.onDetails) h.current.onDetails();
+      else return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+}
+
+/** The back of a card: name, code and its numbers. Rotated 180° inside a flipping card. */
+export function CardBack({ card }: { card: CardView }) {
+  const tiles: [string, React.ReactNode][] = [
+    ["Print", `#${fmt(card.number)}`],
+    ["Edition", card.edition],
+    ["Quality", <Stars key="q" q={card.quality} size={0} className="held-stars" />],
+    ["Wishlists", fmt(card.wishlists)],
+    ["Burn value", fmt(card.burnValue)],
+    ["Effort", <span key="e" className="inline-flex items-center gap-[0.35em]"><Grade g={effortGrade(card.workerEffort)} /> {card.workerEffort}</span>],
+    ["Frame", card.frame || "—"],
+    ["Dye", card.dyeName || "—"],
+  ];
+  const choice = card.decision?.choice;
+  return (
+    <div className="binder-held-back">
+      <div className="held-head">
+        <p className="held-name">{card.character}</p>
+        <p className="held-series">{card.series}</p>
+      </div>
+      <CodePill code={card.code} />
+      <dl className="held-grid">
+        {tiles.map(([k, v]) => (
+          <div key={k} className="held-tile">
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="held-foot">
+        <span className={`held-choice held-choice-${choice ?? "none"}`}>{choice ?? "undecided"}</span>
+        <span className="held-score">
+          {card.score}
+          <small>pts</small>
+        </span>
+      </div>
+    </div>
   );
 }
 

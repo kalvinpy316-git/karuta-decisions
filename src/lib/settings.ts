@@ -24,8 +24,15 @@ export interface Settings {
   theme: ThemeId;
   /** Interface font (see FONTS). */
   font: FontId;
-  /** Your own GIPHY API key, for GIF search when picking a profile picture or banner. */
-  giphyKey: string;
+  /** Accent colour over the palette's own ("" = the palette's). */
+  accent: string;
+  /** Text and spacing size, % of normal. */
+  uiScale: number;
+  corners: "round" | "soft" | "sharp";
+  background: "glow" | "dots" | "grid" | "plain";
+  motion: "full" | "calm" | "off";
+  /** Panel style: see-through glass or solid. */
+  panels: "glass" | "solid";
 }
 
 export const THEMES = [
@@ -35,18 +42,29 @@ export const THEMES = [
   { id: "light", label: "Light", hint: "Bright paper, dark text", swatch: ["#f3f5f9", "#2563eb", "#ea580c"] },
   { id: "sakura", label: "Sakura", hint: "Plum night with cherry pink", swatch: ["#140a12", "#ffb3d1", "#ff5d8f"] },
   { id: "forest", label: "Forest", hint: "Pine green with mint", swatch: ["#07110d", "#8ff0c4", "#f5b14a"] },
+  { id: "ocean", label: "Ocean", hint: "Deep teal with aqua", swatch: ["#04121a", "#6ee7f2", "#ff8f5a"] },
+  { id: "crimson", label: "Crimson", hint: "Dark wine with rose gold", swatch: ["#12070a", "#ff9aa8", "#ffb35c"] },
+  { id: "sunset", label: "Sunset", hint: "Dusky purple to warm orange", swatch: ["#140c18", "#ffb877", "#ff5f7e"] },
+  { id: "paper", label: "Paper", hint: "Warm cream, light", swatch: ["#f6f1e7", "#b45309", "#c2410c"] },
 ] as const;
 export type ThemeId = (typeof THEMES)[number]["id"];
 
 export const FONTS = [
   { id: "geist", label: "Geist", hint: "Clean and modern (the original)" },
-  { id: "inter", label: "Inter", hint: "Neutral and very readable" },
+  { id: "rounded", label: "Fredoka", hint: "Round, soft and bubbly" },
   { id: "grotesk", label: "Space Grotesk", hint: "Techy, a little quirky" },
-  { id: "rounded", label: "Nunito", hint: "Soft and rounded" },
-  { id: "outfit", label: "Outfit", hint: "Geometric and friendly" },
+  { id: "condensed", label: "Barlow Condensed", hint: "Tall and narrow, fits more" },
+  { id: "hand", label: "Patrick Hand", hint: "Handwritten, casual" },
+  { id: "pixel", label: "Pixelify", hint: "Retro pixel game" },
+  { id: "serif", label: "Playfair", hint: "Elegant, high-contrast serif" },
   { id: "mono", label: "Mono", hint: "Everything in monospace" },
+  { id: "system", label: "System", hint: "Your computer's own font" },
 ] as const;
 export type FontId = (typeof FONTS)[number]["id"];
+
+/** Accent swatches; "" keeps the palette's own. */
+export const ACCENTS = ["", "#9ccbff", "#c9b8ff", "#ffb3d1", "#8ff0c4", "#6ee7f2", "#ffd36e", "#ff9a6b", "#ff8fa3", "#e4e4e7"];
+export const UI_SCALES = [90, 100, 110, 120];
 
 export const DEFAULT_SETTINGS: Settings = {
   contentWidth: 1600,
@@ -62,7 +80,12 @@ export const DEFAULT_SETTINGS: Settings = {
   artReview: true,
   theme: "midnight",
   font: "geist",
-  giphyKey: "",
+  accent: "",
+  uiScale: 100,
+  corners: "round",
+  background: "glow",
+  motion: "full",
+  panels: "glass",
 };
 
 export const PAGE_SIZES = [25, 50, 100, 200];
@@ -73,6 +96,7 @@ export const LIMITS = {
   pageSize: { min: 10, max: 500 },
 };
 
+const pick = <T extends string>(v: unknown, ok: readonly T[], d: T): T => (ok.includes(v as T) ? (v as T) : d);
 const clamp = (n: unknown, lo: number, hi: number, d: number) => (typeof n === "number" && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d);
 
 /** Merge stored values over defaults, dropping anything malformed. */
@@ -97,7 +121,12 @@ export function sanitize(input: Partial<Record<keyof Settings, unknown>>): Setti
     artReview: typeof input.artReview === "boolean" ? input.artReview : d.artReview,
     theme: THEMES.some((t) => t.id === input.theme) ? (input.theme as ThemeId) : d.theme,
     font: FONTS.some((f) => f.id === input.font) ? (input.font as FontId) : d.font,
-    giphyKey: typeof input.giphyKey === "string" ? input.giphyKey.trim().replace(/[^A-Za-z0-9]/g, "").slice(0, 64) : d.giphyKey,
+    accent: typeof input.accent === "string" && ACCENTS.includes(input.accent) ? input.accent : d.accent,
+    uiScale: UI_SCALES.includes(input.uiScale as number) ? (input.uiScale as number) : d.uiScale,
+    corners: pick(input.corners, ["round", "soft", "sharp"], d.corners),
+    background: pick(input.background, ["glow", "dots", "grid", "plain"], d.background),
+    motion: pick(input.motion, ["full", "calm", "off"], d.motion),
+    panels: pick(input.panels, ["glass", "solid"], d.panels),
     pageSize: Math.round(clamp(input.pageSize, LIMITS.pageSize.min, LIMITS.pageSize.max, d.pageSize)),
     wikis: Object.fromEntries(
       Object.entries(wikis)

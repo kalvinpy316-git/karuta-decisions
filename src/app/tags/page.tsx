@@ -5,7 +5,7 @@ import { BURN_TAG_EMOJI, useTags } from "@/components/useTags";
 import { useCardDetails } from "@/components/CardDetails";
 import { CmdChip } from "@/components/JobBoard";
 import { CardArt } from "@/components/art";
-import { ChangeDot, CopyButton, CopyLines, PageHeader, Segmented, Stars, fmt, useLocalPref } from "@/components/ui";
+import { ChangeDot, CopyButton, CopyLines, PageHeader, Segmented, Stars, fmt, useDotSeen, useLocalPref } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { buildIndex, matches } from "@/lib/search";
 import { useSettings } from "@/components/useSettings";
@@ -22,6 +22,14 @@ export default function TagsPage() {
   const cards = useMemo(() => data?.cards ?? [], [data]);
   const [open, setOpen] = useState<string | null>(null);
   const burnName = rules.exportTags.burn;
+  const { dismiss } = useDotSeen();
+  // Copying every command clears every tag's dot.
+  const dismissAll = () => {
+    for (const t of store.tags) {
+      const l = tagLines(store, t.name, cards, rules.codesPerCommand, rules.codeSeparator);
+      if (l.length) dismiss(`tag:${t.name}`, l.join("|"));
+    }
+  };
   // The burn tag is always there: it is the one the Export tab marks cards with before burning.
   useEffect(() => {
     if (loaded && !store.tags.some((t) => t.name === burnName)) createTag({ name: burnName, emoji: BURN_TAG_EMOJI });
@@ -57,7 +65,9 @@ export default function TagsPage() {
         right={
           <div className="flex flex-wrap gap-2">
             <CmdChip text="k!tags" title="List your Karuta tags" />
-            <CopyButton text={allLines.join("\n")} label={`Copy all commands (${allLines.length})`} disabledLabel="No commands yet" primary />
+            <span onClickCapture={dismissAll}>
+              <CopyButton text={allLines.join("\n")} label={`Copy all commands (${allLines.length})`} disabledLabel="No commands yet" primary />
+            </span>
           </div>
         }
       />
@@ -144,7 +154,7 @@ function EmojiField({ value, onChange, big }: { value: string; onChange: (v: str
         </svg>
       </button>
       {hint && (
-        <span className="absolute left-0 top-full z-10 mt-1 whitespace-nowrap rounded-lg border border-white/10 bg-(--t-panel) px-2.5 py-1.5 text-[11px] text-slate-300 shadow-lg">
+        <span className="popover-in absolute left-0 top-full z-10 mt-1 whitespace-nowrap rounded-lg border border-white/10 bg-(--t-panel) px-2.5 py-1.5 text-[11px] text-slate-300 shadow-lg">
           Press <kbd>{mac ? "Ctrl" : "Win"}</kbd> + <kbd>{mac ? "Cmd + Space" : "."}</kbd> to pick any emoji
         </span>
       )}
@@ -275,6 +285,11 @@ function TagRow({ tag, cards, open, onToggle }: { tag: AppTag; cards: CardView[]
   const [emoji, setEmoji] = useState(tag.emoji);
   const [confirmDel, setConfirmDel] = useState(false);
   const [showLines, setShowLines] = useState(false);
+  // The dot on "Copy k!tag lines" goes away once you copy (or click it), until the lines change.
+  const { seen, dismiss } = useDotSeen();
+  const dotKey = `tag:${tag.name}`;
+  const dotSig = lines.join("|");
+  const clearDot = () => lines.length > 0 && dismiss(dotKey, dotSig);
   // Burn tag: cards you decided Burn (protected ones never) that aren't in it yet.
   const burnMissing = useMemo(
     () => (isBurn ? cards.filter((c) => c.decision?.choice === "burn" && !c.protected && store.cards[c.code] !== tag.name) : []),
@@ -303,9 +318,9 @@ function TagRow({ tag, cards, open, onToggle }: { tag: AppTag; cards: CardView[]
           <Icon name="chevron" size={16} className={`ml-2 text-slate-500 transition-transform ${open ? "rotate-90" : ""}`} />
         </button>
         <CmdChip text={tagCreateLine(tag)} title="Create this tag in Karuta (once)" />
-        <span className="relative">
+        <span className="relative" onClickCapture={clearDot}>
           <CopyButton text={lines.join("\n")} label="Copy k!tag lines" disabledLabel="Nothing to tag" />
-          <ChangeDot show={lines.length > 0} title={`${lines.length} line${lines.length === 1 ? "" : "s"} not pasted in Karuta yet`} />
+          <ChangeDot show={lines.length > 0 && !seen(dotKey, dotSig)} title={`${lines.length} line${lines.length === 1 ? "" : "s"} not pasted in Karuta yet`} />
         </span>
       </div>
 
@@ -343,7 +358,7 @@ function TagRow({ tag, cards, open, onToggle }: { tag: AppTag; cards: CardView[]
                 {isBurn ? null : confirmDel ? (
                   <>
                     <span className="text-xs text-burn">Delete {tag.name} and untag its {tagged.length} cards in the app?</span>
-                    <button type="button" onClick={() => (deleteTag(tag.name), sfx.clear())} className="h-8 rounded-full bg-burn/90 px-3 text-xs font-semibold text-slate-950">
+                    <button type="button" onClick={() => (deleteTag(tag.name), sfx.remove())} className="h-8 rounded-full bg-burn/90 px-3 text-xs font-semibold text-slate-950">
                       Delete
                     </button>
                     <button type="button" onClick={() => setConfirmDel(false)} className="text-xs text-slate-400 hover:text-white">
@@ -408,7 +423,11 @@ function TagRow({ tag, cards, open, onToggle }: { tag: AppTag; cards: CardView[]
                 <Icon name="chevron" size={13} className={`transition-transform ${showLines ? "rotate-90" : ""}`} />
                 {showLines ? "Hide" : "Show"} the {lines.length} k!tag line{lines.length === 1 ? "" : "s"}, each with its own copy button
               </button>
-              {showLines && <CopyLines lines={lines} />}
+              {showLines && (
+                <div onClickCapture={(e) => (e.target as HTMLElement).closest("button") && clearDot()}>
+                  <CopyLines lines={lines} />
+                </div>
+              )}
             </div>
           )}
 
@@ -426,7 +445,7 @@ function TagRow({ tag, cards, open, onToggle }: { tag: AppTag; cards: CardView[]
                   </div>
                   <div className="absolute right-2 top-2 flex gap-1 opacity-0 transition-opacity group-hover/card:opacity-100 focus-within:opacity-100">
                     <CardCopy text={line(c)} compact />
-                    <button type="button" onClick={() => (setCards([c.code], null), sfx.clear())} className="grid h-7 w-7 place-items-center rounded-full bg-black/60 text-slate-300 hover:text-burn" title="Remove tag" aria-label="Remove tag">
+                    <button type="button" onClick={() => (setCards([c.code], null), sfx.remove())} className="grid h-7 w-7 place-items-center rounded-full bg-black/60 text-slate-300 hover:text-burn" title="Remove tag" aria-label="Remove tag">
                       <Icon name="close" size={13} />
                     </button>
                   </div>
@@ -448,7 +467,7 @@ function TagRow({ tag, cards, open, onToggle }: { tag: AppTag; cards: CardView[]
                     </span>
                   </button>
                   <CardCopy text={line(c)} compact />
-                  <button type="button" onClick={() => (setCards([c.code], null), sfx.clear())} className="shrink-0 rounded-full px-1.5 text-slate-500 hover:text-burn" title="Remove tag" aria-label="Remove tag">
+                  <button type="button" onClick={() => (setCards([c.code], null), sfx.remove())} className="shrink-0 rounded-full px-1.5 text-slate-500 hover:text-burn" title="Remove tag" aria-label="Remove tag">
                     <Icon name="close" size={14} />
                   </button>
                 </li>
@@ -490,7 +509,7 @@ function TagRow({ tag, cards, open, onToggle }: { tag: AppTag; cards: CardView[]
                       <td className="py-2 pr-3">
                         <span className="flex items-center justify-end gap-1">
                           <CardCopy text={line(c)} />
-                          <button type="button" onClick={() => (setCards([c.code], null), sfx.clear())} className="rounded-full px-1.5 text-slate-500 hover:text-burn" title="Remove tag" aria-label="Remove tag">
+                          <button type="button" onClick={() => (setCards([c.code], null), sfx.remove())} className="rounded-full px-1.5 text-slate-500 hover:text-burn" title="Remove tag" aria-label="Remove tag">
                             <Icon name="close" size={14} />
                           </button>
                         </span>

@@ -87,7 +87,7 @@ export default function QueuePage() {
     [card, decide, note, idx, queue.length, go],
   );
 
-  // Keyboard: K / U / T / B to decide, ← / → to move. Ignored while typing a note.
+  // Keyboard: K / U / T / B to decide, D for details, ← / → to move. Ignored while typing a note.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -98,6 +98,7 @@ export default function QueuePage() {
       else if (k === "u") choose("use");
       else if (k === "t") choose("trade");
       else if (k === "b") choose("burn");
+      else if (k === "d" && card) openDetails(card.code); // D is details in every card view
       else if (e.key === "ArrowRight") go(idx + 1, "skip");
       else if (e.key === "ArrowLeft") go(idx - 1, "back");
       else return;
@@ -105,7 +106,7 @@ export default function QueuePage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [choose, go, idx]);
+  }, [choose, go, idx, card, openDetails]);
 
   if (error) return <p className="text-burn">Could not load: {error}</p>;
   if (!data || !order) return <p className="text-slate-500">Loading…</p>;

@@ -2,6 +2,19 @@
 
 A local web app that turns your daily Karuta `ksheet` CSV into Keep / Use / Burn decisions. Spec and notes: `../Vault/` (start at `00 Home/Home.md`).
 
+## Download (Windows)
+
+1. Go to **Releases** on the right side of this GitHub page and download `Karuta-Decisions-win64.zip`.
+2. Unzip it anywhere (for example your Documents folder) and open **Karuta Decisions.exe** in the unzipped folder.
+3. Windows may warn that it protected your PC, because the app isn't signed. Click **More info**, then **Run anyway**.
+4. Run `ksheet` in Discord and drop the CSV on the Cards page.
+
+The app starts empty. Your profiles, decisions and card art are saved in `%APPDATA%\Karuta Decisions`, so you can replace the folder with a newer version and keep everything.
+
+### Making a release
+
+Run `npm run release`. It builds `release/Karuta-Decisions-win64.zip` (about 150 MB): a slim standalone build with no data, profiles or card art, and only the English Electron files. Upload that zip to a GitHub Release. `release/` and `.next-release/` are gitignored.
+
 ## Run it
 
 **Desktop app:** open **Karuta Decisions** from the Desktop or the Start menu. It opens in its own window.

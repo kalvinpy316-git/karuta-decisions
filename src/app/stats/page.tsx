@@ -265,7 +265,7 @@ function ProfileHeader({ cards, series, decided, snapshot, dec }: { cards: numbe
         ))}
       </div>
       {editing && (
-        <div className="fixed inset-0 z-[90] grid place-items-center bg-black/65 p-6 backdrop-blur-sm" onClick={(e) => e.target === e.currentTarget && setEditing(false)}>
+        <div className="popup-shade fixed inset-0 z-[90] grid place-items-center bg-black/65 p-6 backdrop-blur-sm" onClick={(e) => e.target === e.currentTarget && setEditing(false)}>
           <EditProfile p={active} isActive onClose={() => setEditing(false)} />
         </div>
       )}

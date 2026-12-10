@@ -149,7 +149,7 @@ export function fmtLeft(ms: number) {
  * "New ksheet in 5h 12m" with a thin progress bar, or a green "New ksheet ready".
  * Counted from the last import, since the app can't see when the ksheet was made in Discord.
  */
-export function ImportTimer({ lastImportAt, compact }: { lastImportAt: number | null; compact?: boolean }) {
+export function ImportTimer({ lastImportAt, compact, center }: { lastImportAt: number | null; compact?: boolean; center?: boolean }) {
   const now = useNow(1000);
   const left = importCooldownLeft(lastImportAt, now);
   const ready = left === 0;
@@ -160,7 +160,7 @@ export function ImportTimer({ lastImportAt, compact }: { lastImportAt: number | 
   const pct = ready ? 100 : 100 - (left / KSHEET_COOLDOWN_MS) * 100;
   return (
     <span className="block" title={title}>
-      <span className={`flex items-center gap-1.5 ${compact ? "text-[10.5px]" : "text-xs"} ${ready ? "text-emerald-300" : "text-slate-400"}`}>
+      <span className={`flex items-center gap-1.5 ${center ? "justify-center" : ""} ${compact ? "text-[10.5px]" : "text-xs"} ${ready ? "text-emerald-300" : "text-slate-400"}`}>
         <span className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${ready ? "animate-pulse bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,.8)]" : "bg-slate-500"}`} />
         {ready ? "New ksheet ready" : <>New ksheet in <span className="font-mono tabular-nums">{fmtLeft(left)}</span></>}
       </span>
