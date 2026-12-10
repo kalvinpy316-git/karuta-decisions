@@ -32,7 +32,10 @@ export type BucketFilter = "all" | Bucket | "trade";
 
 /** Columns hidden first, in this order, when the table is wider than the window. Never the card, values or decision. */
 /** "compact" and "tight" are not columns: K U T B decision buttons, then narrower cells and no score bar. */
+/** A column you turn on yourself in Columns is kept ("pinned") and never hidden to fit. */
 const FIT_ORDER = ["reason", "obtained", "fights", "dropQuality", "code", "edition", "compact", "bucket", "number", "effort", "quality", "tight"];
+/** The Workers table is about effort, so effort is never hidden there; score and burn value go instead. */
+const FIT_ORDER_WORKERS = ["reason", "obtained", "fights", "dropQuality", "code", "edition", "compact", "bucket", "number", "burnValue", "quality", "score", "tight"];
 const FIT_STEPS = new Set(["compact", "tight"]);
 /** Last auto-fit per table variant, width and column choice (see the layout effect in CardTable). */
 const FIT_CACHE = new Map<string, string[]>();
@@ -67,7 +70,6 @@ export function CardTable({
   const [sorting, setSorting] = useState<SortingState>([{ id: workers ? "effort" : "score", desc: true }]);
   const [pageIndex, setPageIndex] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
-  const [workerVisibility, setWorkerVisibility] = useState<VisibilityState>({ reason: false, obtained: false });
   const [search, setSearch] = useState("");
   const [bucket, setBucket] = useState<BucketFilter>("all");
   const [decision, setDecision] = useState<DecisionFilter>("all");
@@ -80,8 +82,28 @@ export function CardTable({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const lastClicked = useRef<string | null>(null);
   const { settings, update } = useSettings();
-  // The Workers tab keeps its own columns, so hiding effort on Cards doesn't hide it there.
-  const visibility: VisibilityState = workers ? workerVisibility : settings.columns;
+  // The Workers tab keeps its own columns ("workers:<id>" in the saved settings), so hiding effort on Cards doesn't hide it there.
+  // "pin:<id>" marks a column you turned on yourself: auto-fit leaves it alone.
+  const prefix = workers ? "workers:" : "";
+  const { visibility, pinned } = useMemo(() => {
+    const vis: VisibilityState = workers ? { reason: false, obtained: false } : {};
+    const pins = new Set<string>();
+    for (const [k, v] of Object.entries(settings.columns)) {
+      if (k.startsWith(`pin:${prefix}`)) {
+        const id = k.slice(4 + prefix.length);
+        if (v && !id.includes(":")) pins.add(id);
+      } else if (k.startsWith(prefix) && !k.slice(prefix.length).includes(":")) vis[k.slice(prefix.length)] = v;
+    }
+    return { visibility: vis, pinned: pins };
+  }, [settings.columns, workers, prefix]);
+  /** Show or hide a column from the Columns menu; turning one on pins it so auto-fit never takes it away. */
+  const setColumn = (id: string, on: boolean) => {
+    const next = { ...settings.columns, [`${prefix}${id}`]: on };
+    if (on) next[`pin:${prefix}${id}`] = true;
+    else delete next[`pin:${prefix}${id}`];
+    update({ columns: next });
+    sfx.tick();
+  };
 
   // Auto-fit: when the table is wider than the window, hide low-priority columns one by one (your Columns choice is kept).
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -105,7 +127,7 @@ export function CardTable({
     return () => ro.disconnect();
   }, []);
   // A Columns change starts the fit over (not on mount: that would throw away the first fit and redo it).
-  const visKey = useMemo(() => JSON.stringify(visibility), [visibility]);
+  const visKey = useMemo(() => JSON.stringify([visibility, [...pinned].sort()]), [visibility, pinned]);
   const prevVisKey = useRef(visKey);
   useEffect(() => {
     if (prevVisKey.current === visKey) return;
@@ -131,7 +153,9 @@ export function CardTable({
       FIT_CACHE.set(key, fitHidden);
       return;
     }
-    const next = FIT_ORDER.find((id) => !fitHidden.includes(id) && (FIT_STEPS.has(id) || (visibility[id] !== false && table.getAllLeafColumns().some((c) => c.id === id))));
+    const next = (workers ? FIT_ORDER_WORKERS : FIT_ORDER).find(
+      (id) => !fitHidden.includes(id) && !pinned.has(id) && (FIT_STEPS.has(id) || (visibility[id] !== false && table.getAllLeafColumns().some((c) => c.id === id))),
+    );
     if (next) setFitHidden((h) => [...h, next]);
   });
   const pageSize = settings.pageSize;
@@ -352,11 +376,6 @@ export function CardTable({
       setPageIndex(0);
     },
     onGlobalFilterChange: setSearch,
-    onColumnVisibilityChange: (updater) => {
-      const next = typeof updater === "function" ? updater(visibility) : updater;
-      if (workers) setWorkerVisibility(next);
-      else update({ columns: next as Record<string, boolean> });
-    },
     onPaginationChange: (u) => {
       const next = typeof u === "function" ? u({ pageIndex, pageSize }) : u;
       if (next.pageSize !== pageSize) {
@@ -462,18 +481,35 @@ export function CardTable({
             <Icon name="columns" size={15} /> Columns
           </button>
           {showCols && (
-            <div className="glass absolute right-0 z-30 mt-2 w-48 rounded-xl bg-slate-950/90 p-2">
-              {table
-                .getAllLeafColumns()
-                .filter((c) => c.id !== "decide" && c.id !== "character" && c.id !== "select")
-                .map((c) => (
-                  <label key={c.id} className="flex items-center gap-2 rounded-lg px-2 py-1 text-sm text-slate-300 hover:bg-white/[0.05]">
-                    <input type="checkbox" checked={visibility[c.id] !== false} onChange={() => c.toggleVisibility(visibility[c.id] === false)} className="accent-[#9ccbff]" />
-                    {String(c.columnDef.header)}
-                    {fitHidden.includes(c.id) && <span className="ml-auto text-[10px] text-slate-500" title="Hidden so the table fits the window">to fit</span>}
-                  </label>
-                ))}
-            </div>
+            <>
+              <div className="fixed inset-0 z-20" onClick={() => setShowCols(false)} />
+              <div className="menu absolute right-0 z-30 mt-2 max-h-[70vh] w-60 overflow-y-auto rounded-xl p-2">
+                <p className="px-2 pb-1.5 pt-0.5 text-[11px] leading-snug text-slate-400">Columns you tick stay shown. Others hide when the window is too narrow.</p>
+                {table
+                  .getAllLeafColumns()
+                  .filter((c) => c.id !== "decide" && c.id !== "character" && c.id !== "select")
+                  .map((c) => {
+                    const fit = visibility[c.id] !== false && fitHidden.includes(c.id);
+                    const on = visibility[c.id] !== false && !fit;
+                    return (
+                      <label key={c.id} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-sm text-slate-200 hover:bg-white/[0.07]">
+                        <input type="checkbox" checked={on} onChange={() => setColumn(c.id, !on)} className="accent-[#9ccbff]" />
+                        {String(c.columnDef.header)}
+                        {fit && (
+                          <span className="ml-auto text-[10px] text-slate-500" title="Hidden so the table fits the window. Tick it to keep it shown.">
+                            hidden to fit
+                          </span>
+                        )}
+                        {on && pinned.has(c.id) && (
+                          <span className="ml-auto text-[10px] text-ice/80" title="You turned this on, so it stays shown when the window is narrow">
+                            kept
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })}
+              </div>
+            </>
           )}
         </div>
       </div>

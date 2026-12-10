@@ -35,7 +35,10 @@ export function Binder({
   onOpenDetails,
   closing,
   onClosed,
+  viewKey,
 }: {
+  /** Changes when the shown cards are a new set (a search): go back to the first page. */
+  viewKey?: string;
   cards: CardView[];
   layout: BinderLayout;
   title: string;
@@ -98,6 +101,14 @@ export function Binder({
   useEffect(() => {
     if (spread > spreads - 1) setSpread(Math.max(0, spreads - 1));
   }, [spread, spreads]);
+  // A new search shows its results from the first page.
+  const firstView = useRef(true);
+  useEffect(() => {
+    if (firstView.current) return void (firstView.current = false);
+    setFlip(null);
+    setInspect(null);
+    setSpread(0);
+  }, [viewKey]);
 
   /** Page n (1-based) as card slots; 0 is the inside cover, beyond the end is blank. */
   const pageCards = useCallback((n: number) => (n < 1 ? null : cards.slice((n - 1) * per, n * per)), [cards, per]);

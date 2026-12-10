@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { UpdateState } from "@/lib/update";
 import { PageHeader, Segmented, Switch } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { useSettings } from "@/components/useSettings";
@@ -582,7 +583,125 @@ function AppSection() {
         {desktop === false && <span className="text-xs text-slate-500">This is the browser version, so this reloads the tab. Restart the dev server to pick up config changes.</span>}
         {state === "error" && <span className="text-xs text-burn">{msg}</span>}
       </div>
+      <Updates onRestart={() => (desktop ? setState("asking") : restart())} />
     </Section>
+  );
+}
+
+/**
+ * Updates for the shared release: check GitHub, download only the app's code, restart to finish.
+ * Your profiles, decisions, card art and settings live in %APPDATA% and are never touched.
+ */
+function Updates({ onRestart }: { onRestart: () => void }) {
+  const [u, setU] = useState<UpdateState | null>(null);
+  const [version, setVersion] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const load = useCallback(async () => {
+    const b = await fetch("/api/app", { cache: "no-store" }).then((r) => r.json()).catch(() => null);
+    if (!b) return;
+    setU(b.update);
+    setVersion(b.version);
+  }, []);
+  useEffect(() => void load(), [load]);
+  // Follow the download while it runs.
+  const running = u?.status === "downloading" || u?.status === "installing" || u?.status === "checking";
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(load, 500);
+    return () => clearInterval(t);
+  }, [running, load]);
+
+  const post = async (action: string) => {
+    setErr(null);
+    const r = await fetch("/api/app", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) }).catch(() => null);
+    const b = r ? await r.json().catch(() => ({})) : {};
+    if (!r?.ok) return (setErr(b.error ?? "That did not work."), sfx.error());
+    setU(b.update);
+    if (b.update?.status === "ready") sfx.success();
+  };
+  const installFile = async (file: File) => {
+    setErr(null);
+    setU((x) => (x ? { ...x, status: "installing" } : x));
+    const fd = new FormData();
+    fd.append("file", file);
+    const r = await fetch("/api/app", { method: "POST", body: fd }).catch(() => null);
+    const b = r ? await r.json().catch(() => ({})) : {};
+    if (b.update) setU(b.update);
+    if (!r?.ok) return (setErr(b.update?.error ?? b.error ?? "Could not install that file."), sfx.error());
+    sfx.success();
+  };
+
+  if (!u) return version ? <p className="mt-4 text-xs text-slate-500">Version {version}</p> : null;
+  if (!u.supported)
+    return (
+      <p className="mt-4 text-xs text-slate-500">
+        Version {u.version} · this copy runs from the project folder, so it updates with <span className="font-mono">git pull</span>. Shared copies update themselves from GitHub.
+      </p>
+    );
+
+  const latest = u.latest?.version;
+  return (
+    <div className="mt-5 rounded-2xl border border-white/[0.08] bg-black/20 p-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <Icon name="download" size={18} className="text-ice" />
+        <div className="min-w-0">
+          <p className="text-sm text-white">
+            Updates <span className="text-slate-500">· you have {u.version}</span>
+          </p>
+          <p className="text-xs text-slate-400">
+            {u.status === "uptodate" && "You have the newest version."}
+            {u.status === "available" && `Version ${latest} is out.`}
+            {u.status === "needs-full" && `Version ${latest} changes the app's engine, so it needs the full download once. Your data stays where it is.`}
+            {u.status === "downloading" && `Downloading ${latest}… ${Math.round(u.progress * 100)}%`}
+            {u.status === "installing" && "Installing…"}
+            {u.status === "ready" && `Version ${latest} is installed. Restart to start using it.`}
+            {u.status === "checking" && "Checking GitHub…"}
+            {(u.status === "idle" || u.status === "error") && "Only the app's code is downloaded. Your profiles, decisions, card art and settings are kept."}
+          </p>
+        </div>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {u.status === "available" && (
+            <button type="button" onClick={() => void post("update-download")} className="btn-flame h-9 rounded-full px-4 text-sm font-semibold text-white">
+              Download and install
+            </button>
+          )}
+          {u.status === "ready" && (
+            <button type="button" onClick={onRestart} className="btn-flame h-9 rounded-full px-4 text-sm font-semibold text-white">
+              Restart to update
+            </button>
+          )}
+          {u.status === "needs-full" && u.releaseUrl && (
+            <a href={u.releaseUrl} target="_blank" rel="noreferrer" className="btn-glass inline-flex h-9 items-center rounded-full px-4 text-sm text-slate-200">
+              Open the release page
+            </a>
+          )}
+          {!running && u.status !== "ready" && (
+            <button type="button" onClick={() => void post("update-check")} className="btn-glass h-9 rounded-full px-4 text-sm text-slate-200">
+              Check for updates
+            </button>
+          )}
+        </div>
+      </div>
+      {u.status === "downloading" && (
+        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
+          <div className="h-full rounded-full bg-ice transition-[width]" style={{ width: `${Math.round(u.progress * 100)}%` }} />
+        </div>
+      )}
+      {u.latest?.notes && (u.status === "available" || u.status === "ready" || u.status === "needs-full") && (
+        <pre className="mt-3 max-h-40 overflow-auto whitespace-pre-wrap rounded-xl bg-black/25 p-3 font-sans text-xs leading-relaxed text-slate-300">{u.latest.notes}</pre>
+      )}
+      {(err || u.error) && <p className="mt-2 text-xs text-burn">{err ?? u.error}</p>}
+      <p className="mt-3 text-[11px] text-slate-500">
+        No internet, or GitHub blocked?{" "}
+        <button type="button" onClick={() => fileRef.current?.click()} className="text-ice hover:underline">
+          Install from a file
+        </button>{" "}
+        (the <span className="font-mono">Karuta-Decisions-update.zip</span> from a release).
+        {u.checkedAt && ` Last checked ${new Date(u.checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`}
+      </p>
+      <input ref={fileRef} type="file" accept=".zip" hidden onChange={(e) => (e.target.files?.[0] && void installFile(e.target.files[0]), (e.target.value = ""))} />
+    </div>
   );
 }
 

@@ -12,6 +12,8 @@ import type { CardView } from "@/lib/collection";
 import { isWorker } from "@/lib/workers";
 import { sfx } from "@/lib/sfx";
 import { buildFranchises } from "@/lib/franchise";
+import { buildIndex, matches } from "@/lib/search";
+import { useSettings } from "@/components/useSettings";
 
 const SOURCES = {
   all: { label: "All cards", test: () => true, cover: "#27406b" },
@@ -63,6 +65,7 @@ function BinderInner() {
   const [source, setSource] = useState<Source>((params.get("source") as Source) in SOURCES ? (params.get("source") as Source) : "all");
   const [series, setSeries] = useState(params.get("series") ?? "");
   const [q, setQ] = useState("");
+  const { settings } = useSettings();
   const artUrl = useArtUrl();
   const hues = useHues();
   // Changing which binder (or its layout) shuts the cover first, then opens the new one.
@@ -175,19 +178,32 @@ function BinderInner() {
     [cards, binderKey, update],
   );
 
-  const highlight = useMemo(() => {
-    const t = q.trim().toLowerCase();
-    if (!t) return undefined;
-    return new Set(cards.filter((c) => `${c.character} ${c.series} ${c.code}`.toLowerCase().includes(t)).map((c) => c.code));
-  }, [q, cards]);
+  // Search: the binder shows only the matching cards, in the binder's order (same smart search as the tables:
+  // any word order, abbreviations, your own aliases).
+  const query = q.trim();
+  const searchIndex = useMemo(() => new Map(inBinder.map((c) => [c.code, buildIndex(c, settings.aliases)])), [inBinder, settings.aliases]);
+  const shown = useMemo(() => {
+    if (!query) return cards;
+    const code = query.toLowerCase();
+    return cards.filter((c) => c.code.toLowerCase() === code || matches(searchIndex.get(c.code)!, query));
+  }, [query, cards, searchIndex]);
+
+  // Swapping two search results swaps them in the full binder too.
+  const onSwapShown = useCallback(
+    (from: number, to: number) => {
+      if (shown === cards) return onSwap(from, to);
+      const a = cards.indexOf(shown[from]);
+      const b = to < shown.length ? cards.indexOf(shown[to]) : cards.length;
+      if (a >= 0 && b >= 0) onSwap(a, b);
+    },
+    [shown, cards, onSwap],
+  );
 
   if (error) return <p className="text-burn">Could not load: {error}</p>;
   if (!data || !loaded) return <p className="text-slate-500">Loading…</p>;
   if (!data.snapshot) return <p className="text-slate-400">Import a ksheet first.</p>;
 
   const title = source === "series" ? series : SOURCES[source].label;
-  const firstMatch = highlight && cards.findIndex((c) => highlight.has(c.code));
-  const per = layout.cols * layout.rows;
   const sel = "h-8 rounded-full border border-white/[0.08] bg-black/40 px-3 text-xs text-slate-200 focus:border-ice/50 focus:outline-none";
 
   return (
@@ -231,8 +247,23 @@ function BinderInner() {
           ))}
         </select>
         <Segmented value={prefs.layout in LAYOUTS ? prefs.layout : "3x3"} onChange={(v) => (cards.length ? switchBinder(() => update((p) => ({ ...p, layout: v }))) : update((p) => ({ ...p, layout: v })))} options={Object.keys(LAYOUTS).map((k) => ({ value: k, label: k.replace("x", "×") }))} />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find in binder…" className={`${sel} w-44 placeholder:text-slate-600`} />
-        {highlight && <span className="text-xs text-slate-400">{highlight.size ? `${highlight.size} found · page ${Math.floor(firstMatch! / per) + 1}` : "none found"}</span>}
+        <label className={`${sel} flex w-56 items-center gap-1.5 focus-within:border-ice/50`}>
+          <Icon name="search" size={13} className="shrink-0 text-slate-500" />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && q && (e.stopPropagation(), setQ(""))}
+            placeholder="Search this binder…"
+            title="Shows only the matching cards. Any word order; abbreviations work (jjk, hsr…)."
+            className="w-full bg-transparent placeholder:text-slate-600 focus:outline-none"
+          />
+          {q && (
+            <button type="button" onClick={() => setQ("")} className="shrink-0 text-slate-500 hover:text-white" aria-label="Clear search">
+              <Icon name="close" size={12} />
+            </button>
+          )}
+        </label>
+        {query && <span className="text-xs text-slate-400">{shown.length ? `${shown.length} of ${cards.length} cards` : "no matches"}</span>}
         {sort === "custom" && prefs.order[binderKey] && (
           <button type="button" onClick={() => update((p) => ({ ...p, order: Object.fromEntries(Object.entries(p.order).filter(([k]) => k !== binderKey)) }))} className="ml-auto text-xs text-slate-500 hover:text-white">
             Reset my order
@@ -246,8 +277,30 @@ function BinderInner() {
 
       {cards.length === 0 ? (
         <p className="text-slate-400">No cards here.</p>
+      ) : query && !shown.length ? (
+        <div className="glass grid h-64 place-items-center rounded-2xl text-center">
+          <div>
+            <p className="text-slate-300">No cards in this binder match “{query}”.</p>
+            <button type="button" onClick={() => setQ("")} className="btn-glass mt-3 h-8 rounded-full px-3 text-xs text-slate-200">
+              Clear search
+            </button>
+          </div>
+        </div>
       ) : (
-        <Binder key={binderKey + prefs.layout} cards={cards} layout={layout} title={title} subtitle={`${data.snapshot ? "Snapshot " + data.snapshot.id : ""}`} onSwap={onSwap} cover={SOURCES[source].cover} highlight={highlight} fullscreen={full} onOpenDetails={onOpenDetails} closing={closing} onClosed={onClosed} />
+        <Binder
+          key={binderKey + prefs.layout}
+          viewKey={query}
+          cards={shown}
+          layout={layout}
+          title={query ? `${title} · “${query}”` : title}
+          subtitle={`${data.snapshot ? "Snapshot " + data.snapshot.id : ""}`}
+          onSwap={onSwapShown}
+          cover={SOURCES[source].cover}
+          fullscreen={full}
+          onOpenDetails={onOpenDetails}
+          closing={closing}
+          onClosed={onClosed}
+        />
       )}
       </div>
     </div>

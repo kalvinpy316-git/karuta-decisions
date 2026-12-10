@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { sfx } from "@/lib/sfx";
+import type { BannerFill } from "@/lib/bannerFill";
 
 export interface ProfileInfo {
   id: string;
@@ -12,11 +13,13 @@ export interface ProfileInfo {
   look: ProfileLook;
 }
 
-/** Picture and banner (image URLs; GIFs welcome). */
+/** Picture and banner (image URLs; GIFs welcome), or a colour banner. */
 export interface ProfileLook {
   avatar: string | null;
   banner: string | null;
   bannerY: number;
+  /** Flat colour or gradient, shown when there is no banner image. */
+  bannerFill: BannerFill | null;
 }
 
 interface Ctx {

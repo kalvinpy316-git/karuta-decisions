@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import { createClient, type Client } from "@libsql/client";
 import { drizzle, type LibSQLDatabase } from "drizzle-orm/libsql";
 import * as schema from "./schema";
+import { cleanFill, type BannerFill } from "../bannerFill";
 
 // Storage layout:
 //   data/app.db            app-wide: profiles list, active profile, settings, card art
@@ -193,8 +194,10 @@ export interface ProfileLook {
   banner: string | null;
   /** Vertical focus of the banner image, 0–100 (%). */
   bannerY: number;
+  /** A colour banner (flat or gradient), used when there is no banner image. */
+  bannerFill: BannerFill | null;
 }
-export const EMPTY_LOOK: ProfileLook = { avatar: null, banner: null, bannerY: 50 };
+export const EMPTY_LOOK: ProfileLook = { avatar: null, banner: null, bannerY: 50, bannerFill: null };
 
 const cleanUrl = (v: unknown) => {
   if (typeof v !== "string" || !v.trim()) return null;
@@ -207,7 +210,7 @@ export async function getProfileLook(id: string): Promise<ProfileLook> {
   if (!rows.length) return EMPTY_LOOK;
   try {
     const v = JSON.parse(String(rows[0].value)) as Partial<ProfileLook>;
-    return { avatar: cleanUrl(v.avatar), banner: cleanUrl(v.banner), bannerY: typeof v.bannerY === "number" ? Math.min(100, Math.max(0, v.bannerY)) : 50 };
+    return { avatar: cleanUrl(v.avatar), banner: cleanUrl(v.banner), bannerY: typeof v.bannerY === "number" ? Math.min(100, Math.max(0, v.bannerY)) : 50, bannerFill: cleanFill(v.bannerFill) };
   } catch {
     return EMPTY_LOOK;
   }
@@ -221,7 +224,9 @@ export async function setProfileLook(id: string, patch: Partial<ProfileLook>) {
     avatar: "avatar" in patch ? cleanUrl(patch.avatar) : cur.avatar,
     banner: "banner" in patch ? cleanUrl(patch.banner) : cur.banner,
     bannerY: typeof patch.bannerY === "number" ? Math.min(100, Math.max(0, Math.round(patch.bannerY))) : cur.bannerY,
+    bannerFill: "bannerFill" in patch ? cleanFill(patch.bannerFill) : cur.bannerFill,
   };
+  if ("bannerFill" in patch && patch.bannerFill && !next.bannerFill) throw new Error("That colour banner could not be read.");
   if (("avatar" in patch && patch.avatar && !next.avatar) || ("banner" in patch && patch.banner && !next.banner)) throw new Error("Use an https link to an image, or upload a file.");
   await (await appClient()).execute({ sql: "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", args: [`look:${id}`, JSON.stringify(next)] });
   return next;

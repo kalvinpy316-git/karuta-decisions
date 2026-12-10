@@ -84,8 +84,38 @@ function build(onLine) {
   });
 }
 
-// The Next.js server runs in this process, so its /api/app route can call these (relaunch, emoji panel).
+/* ---------- Updates (shared release only; see electron/updater.cjs and electron/boot.cjs) ---------- */
+const PKG = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  } catch {
+    return {};
+  }
+})();
+const BOOT = globalThis.__karutaBoot || null; // set when the release launcher started this copy
+const updater = require("./updater.cjs").createUpdater({
+  root: ROOT,
+  version: PKG.version || "0.0.0",
+  repo: typeof PKG.updateRepo === "string" && /^[\w.-]+\/[\w.-]+$/.test(PKG.updateRepo) ? PKG.updateRepo : null,
+  updatesDir: BOOT ? BOOT.updatesDir : null,
+  stateFile: BOOT ? BOOT.stateFile : null,
+  // Only a release started by the launcher can run an installed update; a project checkout updates with git.
+  enabled: RELEASE && !!BOOT,
+  notify: (title, body) => notify(title, body),
+});
+
+// The Next.js server runs in this process, so its /api/app route can call these (relaunch, emoji panel, updates).
 globalThis.__karutaDesktop = {
+  version: PKG.version || "0.0.0",
+  update: {
+    state: () => updater.state(),
+    check: () => updater.check(),
+    download: () => {
+      void updater.download();
+      return updater.state();
+    },
+    installFile: (file) => updater.installFile(file),
+  },
   restart: () => {
     quitting = true;
     app.relaunch();
@@ -193,6 +223,8 @@ function createWindow(port) {
   });
 
   mainWindow.once("ready-to-show", () => mainWindow.show());
+  // The app loaded: tell the release launcher this copy works (an update that never gets here is rolled back).
+  mainWindow.webContents.once("did-finish-load", () => BOOT && BOOT.markGood());
   // Closing the window keeps the app in the tray so it can say when a new ksheet is ready.
   mainWindow.on("close", (e) => {
     if (quitting) return;
@@ -308,6 +340,9 @@ app.whenReady().then(async () => {
     createTray();
     setTimeout(checkCooldowns, 5000);
     setInterval(checkCooldowns, 60 * 1000);
+    // Look for a new version shortly after start, then every 6 hours (a notification says when there is one).
+    setTimeout(() => void updater.check({ quiet: true }), 15 * 1000);
+    setInterval(() => void updater.check({ quiet: true }), 6 * 60 * 60 * 1000);
   } catch (err) {
     dialog.showErrorBox("Karuta Decisions could not start", String(err && err.message ? err.message : err));
     app.quit();
